@@ -103,6 +103,12 @@ export default {
   hallName: "Name of the hall, such as “Paide Gümnaasiumi võimla”",
   needName: "Please write the hall's name.",
   retrying: "No connection, trying again…",
+  format: "How do you play?",
+  fmt1: "1 set",
+  fmt3: "Best of 3 sets",
+  fmt5: "Best of 5 sets",
+  fmtPlain: "Just count points",
+  undo: "Take back the last point",
   source: "Source code and contributing",
   // [pealkiri / heading, tekst / text]
   about: [

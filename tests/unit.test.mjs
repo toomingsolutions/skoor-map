@@ -9,6 +9,7 @@ import en from "../src/i18n/en.mjs";
 import et from "../src/i18n/et.mjs";
 import { HALL, SCHOOL, flagsOf, withRegister } from "../src/flags.mjs";
 import { plainNames } from "../src/names.mjs";
+import { addRally, checkState, replay, summary, tapValues } from "../src/rules.mjs";
 import { pace } from "../src/pace.mjs";
 import { orLastGood } from "../src/stale.mjs";
 import { SITE } from "../src/site.mjs";
@@ -99,4 +100,22 @@ test("when the database fails, the last good answer is given; without one the er
   await assert.rejects(orLastGood(store, url, wait, fail));
   assert.deepEqual(await orLastGood(store, url, wait, async () => ({ n: 1 })), { body: { n: 1 }, stale: false });
   assert.deepEqual(await orLastGood(store, url, wait, fail, (x) => ({ ...x, live: [] })), { body: { n: 1, live: [] }, stale: true });
+});
+test("a game by the rules: points in order, undo, and the result line", () => {
+  let p = ""; for (const x of "hhhh".repeat(6)) p = addRally("tennis", 3, p, x);
+  assert.deepEqual(summary(replay("tennis", 3, p)), { sa: 1, sb: 0, sets: [[6, 0]] });
+  for (const x of "aaaa") p = addRally("tennis", 3, p, x);
+  assert.deepEqual(summary(replay("tennis", 3, p)), { sa: 1, sb: 0, sets: [[6, 0], [0, 1]] });
+  const over = "h".repeat(21); assert.equal(addRally("badminton", 1, over, "h"), over);
+  assert.deepEqual(summary(replay("badminton", 1, over)), { sa: 21, sb: 0, sets: null });
+  assert.deepEqual(summary(replay("volleyball", 3, "hha")), { sa: 2, sb: 1, sets: null });
+  assert.deepEqual(tapValues("basketball"), [1, 2, 3]);
+});
+test("the server believes only a possible score, and works out the result itself", () => {
+  const st = replay("table_tennis", 3, "h".repeat(11) + "a".repeat(3));
+  assert.deepEqual(checkState("table_tennis", st), { sa: 1, sb: 0, sets: [[11, 0], [0, 3]], pts: ["0", "3"] });
+  assert.equal(checkState("table_tennis", { ...st, sets: [[14, 0], [0, 3]] }), null);
+  assert.equal(checkState("tennis", st), null);
+  assert.equal(checkState("soccer", st), null);
+  for (const bad of [{}, { ...st, sets: "x" }, { ...st, rules: { bestOf: 99 } }, { ...st, points: null }]) assert.equal(checkState("table_tennis", bad), null);
 });
