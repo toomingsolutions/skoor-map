@@ -2,6 +2,7 @@ import * as maplibre from "/vendor/maplibre-gl.mjs";
 import qrcode from "qrcode-generator";
 import en from "./i18n/en.mjs";
 import et from "./i18n/et.mjs";
+import { plainNames } from "./names.mjs";
 import { SITE } from "./site.mjs";
 import { SPORTS } from "./sports.mjs";
 import { addPoint, level } from "./game.mjs";
@@ -46,6 +47,7 @@ async function pollLive() {
 }
 const fetchActive = () => fetch("/api/active", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject(new Error("active"))));
 const setActivity = (rows) => { activity = new Map(rows.map(([code, matches, sign, hidden]) => [code, { matches, sign, hidden }])); };
+const justSaved = new Map();
 // An open map learns of newly played courts by itself.
 async function pollActive() {
   try {
@@ -54,7 +56,7 @@ async function pollActive() {
     // A game saved on this phone a moment ago may be missing from an answer that is up to a minute old.
     const mine = new Map(activity);
     setActivity(rows);
-    for (const [code, a] of mine) if ((activity.get(code)?.matches ?? 0) < a.matches) activity.set(code, a);
+    for (const [code, a] of mine) if (Date.now() - (justSaved.get(code) ?? 0) < 90_000 && (activity.get(code)?.matches ?? 0) < a.matches) activity.set(code, a);
     if (JSON.stringify([...activity]) !== before) { refresh(); drawTally(); }
   } catch { /* offline: try again later */ }
 }
@@ -146,7 +148,12 @@ function go(path) { if (path !== location.pathname) history.pushState(null, "", 
 async function post(code, action, body) {
   const r = await fetch(code ? `/api/court/${code}/${action}` : `/api/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) throw Object.assign(new Error("save"), { code: (await r.json().catch(() => ({}))).error });
+  return r.json();
 }
+// Games saved on this phone, public name (ref) to secret (id): the secret lets it hide or delete them.
+function ownGames() { try { const g = JSON.parse(mem.get("own")); return g && typeof g === "object" ? g : {}; } catch { return {}; } }
+function setOwn(ref, id) { const g = ownGames(); delete g[ref]; if (id) g[ref] = id; mem.set("own", JSON.stringify(Object.fromEntries(Object.entries(g).slice(-200)))); }
+const reportButton = (c, g) => g.a !== null && g.ref && !plainNames(g.a, g.b) && h("button", { onclick: async () => { if (!confirm(t("reportAsk"))) return; try { await post(c[0], "report", { ref: g.ref }); toast(t("reported")); } catch { toast(t("slow")); } } }, t("report"));
 const show = (...kids) => { $("full").hidden = true; $("panel").hidden = false; $("panel").classList.remove("low"); $("panel").replaceChildren(...kids); $("panel").scrollTop = 0; };
 const sheet = (...kids) => { $("panel").hidden = true; $("full").hidden = false; $("full").replaceChildren(h("div", { class: "sheet" }, h("div", {}, ...kids))); };
 const head = (text, sub, close) => h("div", { class: "head" }, h("div", {}, h("h1", {}, text), sub && h("p", { class: "soft" }, sub)), h("button", { class: "x noprint", "aria-label": t("close"), onclick: close }, "✕"));
@@ -183,7 +190,7 @@ async function courtPage(c) {
     playing = refs;
     now.replaceChildren(...games.map((g) => h("div", { class: "livebox" }, h("div", { class: "small" }, h("span", { class: "dot" }), ` ${t("liveNow")} · ${sportName(sportIdx(g.sport))}`),
       h("div", { class: "line" }, h("span", {}, g.a ?? t("anon")), h("b", {}, `${g.sa} : ${g.sb}`), h("span", {}, g.b ?? t("anon"))),
-      g.a !== null && h("button", { class: "small", onclick: async () => { if (!confirm(t("reportAsk"))) return; try { await post(c[0], "report", { ref: g.ref }); toast(t("hidden")); } catch { toast(t("slow")); } } }, t("report")))));
+      h("div", { class: "meta" }, "", reportButton(c, g)))));
   };
   addEventListener("live", drawNow);
   const game = loadGame(c[0]);
@@ -202,6 +209,15 @@ async function courtPage(c) {
   pollLive();
   const wide = innerWidth >= 760;
   map?.easeTo({ center: [c[2], c[1]], zoom: Math.max(map.getZoom(), 15), padding: wide ? { left: 420, top: 0, right: 0, bottom: 0 } : { bottom: innerHeight * 0.5, top: 90, left: 0, right: 0 } });
+  const ownAction = async (r, action, ask, said) => {
+    if (!confirm(t(ask))) return;
+    try {
+      await post(c[0], action, { id: ownGames()[r.ref] });
+      if (action === "remove") { setOwn(r.ref, null); const a = activity.get(c[0]); if (a) a.matches = Math.max(0, a.matches - 1); justSaved.delete(c[0]); refresh(); drawTally(); }
+      toast(t(said));
+      if (mine === seq) route();
+    } catch { toast(t("sendFail")); }
+  };
   try {
     const r = await fetch(`/api/court/${c[0]}`);
     if (!r.ok) throw 0;
@@ -212,10 +228,9 @@ async function courtPage(c) {
       h("h2", {}, t("results")),
       h("ul", { class: "res" }, results.map((r) => h("li", {},
         h("div", { class: "line" }, h("span", { class: r.sa > r.sb ? "win" : "" }, r.a ?? t("anon")), h("b", {}, `${r.sa} : ${r.sb}`), h("span", { class: r.sb > r.sa ? "win" : "" }, r.b ?? t("anon"))),
-        h("div", { class: "meta" }, `${sportName(sportIdx(r.sport))} · ${r.day.split("-").reverse().join(".")}`, r.a !== null && h("button", { onclick: async () => {
-          if (!confirm(t("reportAsk"))) return;
-          try { await post(c[0], "report", { id: r.id }); toast(t("hidden")); if (mine === seq) route(); } catch { toast(t("slow")); }
-        } }, t("report")))))),
+        h("div", { class: "meta" }, `${sportName(sportIdx(r.sport))} · ${r.day.split("-").reverse().join(".")}`, ownGames()[r.ref] ? h("span", {},
+          r.a !== null && !plainNames(r.a, r.b) && h("button", { onclick: () => ownAction(r, "hide", "hideAsk", "hidden") }, t("hide")), " ",
+          h("button", { onclick: () => ownAction(r, "remove", "removeAsk", "removed") }, t("remove"))) : reportButton(c, r))))),
     );
   } catch { if (mine === seq) list.replaceChildren(h("p", { class: "soft" }, t("loadFail"))); }
 }
@@ -343,7 +358,9 @@ function endPage(c, g, leave) {
     g.a = a.value.trim(); g.b = b.value.trim(); mem.set(gameKey(c[0]), JSON.stringify(g)); save.disabled = true; again = null;
     try {
       await inFlight;
-      await post(c[0], "result", g);
+      const { ref } = await post(c[0], "result", g);
+      if (ref) setOwn(ref, g.id);
+      justSaved.set(c[0], Date.now());
       g.live = false;
       mem.set(gameKey(c[0]), null);
       const s = activity.get(c[0]) ?? { matches: 0 }; activity.set(c[0], { ...s, matches: s.matches + 1 }); refresh();

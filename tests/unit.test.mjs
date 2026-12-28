@@ -6,6 +6,7 @@ import { addPoint, level } from "../src/game.mjs";
 import { checkSuggestion } from "../src/suggest.mjs";
 import en from "../src/i18n/en.mjs";
 import et from "../src/i18n/et.mjs";
+import { plainNames } from "../src/names.mjs";
 import { SITE } from "../src/site.mjs";
 import { SPORT_KEYS } from "../src/sports.mjs";
 
@@ -54,4 +55,8 @@ test("accepted suggestions change the list, twice the same", () => {
 test("both languages have the same texts", () => {
   const shape = (o) => Object.entries(o).map(([k, v]) => [k, typeof v, Array.isArray(v) ? v.length : 0]);
   assert.deepEqual(shape(et), shape(en));
+});
+test("only typed names can be reported", () => {
+  assert.ok(plainNames("Sinised", "Punased") && plainNames("Reds", "Blues"));
+  assert.ok(!plainNames("Sinised", "Karud"));
 });

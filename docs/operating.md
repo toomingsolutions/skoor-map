@@ -13,6 +13,15 @@ each against a map or the owner, and never copy a note into an issue or a commit
 Put what is right into `data/edits.json` (format: `applyEdits` in `scripts/courts.mjs`; an added court takes the suggestion's id), run
 `node scripts/apply-edits.mjs && npm test`, open a pull request, deploy, then delete the handled rows by id.
 
+## Reported games
+
+The same daily issue counts these. Two reports from different addresses hide a game's names; one only puts it on this list:
+
+    D1 "SELECT r.ref, r.court, r.a, r.b, r.masked, count(*) AS reports FROM reports p JOIN results r ON r.ref = p.ref GROUP BY r.ref"
+    D1 "UPDATE results SET masked = 1 WHERE ref = '...'"     # hide the names
+    D1 "UPDATE results SET masked = 2 WHERE ref = '...'"     # a prank: show them, and reports no longer hide them
+    D1 "DELETE FROM reports WHERE ref = '...'"               # handled
+
 ## By hand
 
     D1 "INSERT INTO court_stats (court, sign) VALUES ('5YTG', 1) ON CONFLICT (court) DO UPDATE SET sign = 1"       # a sign is up
