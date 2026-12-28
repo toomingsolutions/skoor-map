@@ -1,4 +1,6 @@
 {
-  "add": [],
+  "add": [
+    { "id": "2876e401-ab05-445a-9599-cc7db727de8f", "lat": 59.38442, "lon": 24.82167, "sports": [0, 1, 4, 7, 13, 14], "name": "Järveküla Spordihoone", "place": "Järveküla" }
+  ],
   "change": {}
 }
