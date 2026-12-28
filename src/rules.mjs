@@ -1,0 +1,38 @@
+// The sports' own rules come from https://github.com/toomingsolutions/sport-scoring; here is how the site uses them.
+import { apply, display, init, setsWon, validate } from "sport-scoring";
+
+const RULE_SET = { tennis: "tennis", padel: "padel", table_tennis: "table_tennis", badminton: "badminton", squash: "squash", volleyball: "volleyball", beachvolleyball: "beach_volleyball" };
+export const hasRules = (sport) => sport in RULE_SET;
+// What one tap may be worth where the score is a plain count.
+export const tapValues = (sport) => (sport === "basketball" ? [1, 2, 3] : [1]);
+
+// A game by the rules is kept as its points in order ("hhah"): the state is worked out from them, so undo is dropping the last.
+const MAX_POINTS = 1500;
+export function replay(sport, bestOf, points) {
+  let state = init(RULE_SET[sport], { bestOf });
+  for (const p of points) state = apply(state, p === "h" ? "home" : "away").state;
+  return state;
+}
+export function addRally(sport, bestOf, points, side) {
+  if (points.length >= MAX_POINTS || replay(sport, bestOf, points).matchWinner) return points;
+  return points + side;
+}
+// The result line: sets won, with the sets themselves; a game of one set (or stopped in its first) is that set's own score.
+export function summary(state) {
+  const played = state.sets.filter(([x, y], i) => x || y || i === 0);
+  const won = setsWon(state);
+  if (state.rules.bestOf === 1 || !(won[0] + won[1])) return { sa: played[0][0], sb: played[0][1], sets: null };
+  return { sa: won[0], sb: won[1], sets: played };
+}
+export const shown = (state) => display(state);
+
+// What a phone sent: only a score that the sport's rules allow, and the result worked out here, not believed.
+export function checkState(sport, s) {
+  if (!hasRules(sport) || !s || typeof s !== "object" || s.ruleSet !== RULE_SET[sport] || !s.rules || !s.points) return null;
+  const { ruleSet, rules, sets, points, tiebreak, matchWinner } = s;
+  try {
+    if (validate({ sportType: "sets", ruleSet, rules, sets, points, tiebreak, matchWinner, server: null }) !== null) return null;
+    const state = { ...init(ruleSet, { ...rules }), sets, points, tiebreak: !!tiebreak, matchWinner: matchWinner ?? null };
+    return { ...summary(state), pts: shown(state) };
+  } catch { return null; }
+}

@@ -2,6 +2,7 @@ import codes from "../data/live-codes.json";
 import noLive from "../data/no-live.json";
 import { plainNames } from "./names.mjs";
 import { SPORT_KEYS } from "./sports.mjs";
+import { checkState } from "./rules.mjs";
 import { orLastGood } from "./stale.mjs";
 import { checkSuggestion, cleanText } from "./suggest.mjs";
 
@@ -27,9 +28,11 @@ export function checkResult(b) {
   const score = (n) => Number.isInteger(n) && n >= 0 && n <= 300;
   if (!a || !c) return { error: "name" };
   if (!SPORT_KEYS.includes(b.sport)) return { error: "sport" };
-  if (!score(b.sa) || !score(b.sb)) return { error: "score" };
+  const byRules = b.state ? checkState(b.sport, b.state) : null;
+  if (b.state ? !byRules : !score(b.sa) || !score(b.sb)) return { error: "score" };
   if (typeof b.id !== "string" || !/^[0-9a-f-]{36}$/.test(b.id)) return { error: "id" };
-  return { value: { id: b.id, sport: b.sport, a, b: c, sa: b.sa, sb: b.sb } };
+  const { sa, sb, sets = null, pts = null } = byRules ?? b;
+  return { value: { id: b.id, sport: b.sport, a, b: c, sa, sb, sets: byRules && sets ? JSON.stringify(sets) : null, pts: byRules ? JSON.stringify(pts) : null } };
 }
 
 const dayOf = (ms) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Tallinn" }).format(ms);
@@ -56,10 +59,10 @@ async function now(env, ctx, request) {
   if (hit) return hit;
   const { body, stale } = await orLastGood(caches.default, request.url, (p) => ctx.waitUntil(p), async () => {
   const [{ results }, played] = await env.DB.batch([
-    env.DB.prepare("SELECT court, ref, sport, a, b, sa, sb, masked FROM live WHERE at > ? ORDER BY at DESC LIMIT 200").bind(Date.now() - LIVE_FOR),
+    env.DB.prepare("SELECT court, ref, sport, a, b, sa, sb, sets, pts, masked FROM live WHERE at > ? ORDER BY at DESC LIMIT 200").bind(Date.now() - LIVE_FOR),
     env.DB.prepare("SELECT n FROM counters WHERE name = 'played'"),
   ]);
-  const live = results.map(({ masked, ...g }) => (masked === 1 ? { ...g, a: null, b: null } : g));
+  const live = results.map(({ masked, sets, pts, ...g }) => ({ ...g, ...(masked === 1 ? { a: null, b: null } : {}), sets: JSON.parse(sets), pts: JSON.parse(pts) }));
   return { live, played: played.results[0].n };
   }, (old) => ({ ...old, live: [] })); // an old score is worse than none
   const res = json(body, 200, stale ? "no-store" : "public, max-age=4");
@@ -76,20 +79,20 @@ async function showLive(env, code, body) {
   const others = await env.DB.prepare("SELECT count(*) AS n FROM live WHERE court = ? AND at > ? AND id <> ?").bind(code, now - LIVE_FOR, v.id).first("n");
   if (others >= LIVE_PER_COURT) return json({ error: "busy" }, 429);
   await env.DB.prepare(
-    `INSERT INTO live (id, ref, court, sport, a, b, sa, sb, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (id) DO UPDATE SET sa = excluded.sa, sb = excluded.sb, at = excluded.at WHERE court = excluded.court`,
-  ).bind(v.id, crypto.randomUUID(), code, v.sport, v.a, v.b, v.sa, v.sb, now).run();
+    `INSERT INTO live (id, ref, court, sport, a, b, sa, sb, sets, pts, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET sa = excluded.sa, sb = excluded.sb, sets = excluded.sets, pts = excluded.pts, at = excluded.at WHERE court = excluded.court`,
+  ).bind(v.id, crypto.randomUUID(), code, v.sport, v.a, v.b, v.sa, v.sb, v.sets, v.pts, now).run();
   return json({ ok: true });
 }
 
 async function court(env, ctx, request, code) {
   const { body } = await orLastGood(caches.default, request.url, (p) => ctx.waitUntil(p), async () => {
   const { results } = await env.DB.prepare(
-    "SELECT ref, sport, a, b, sa, sb, at, masked FROM results WHERE court = ? ORDER BY at DESC LIMIT 20",
+    "SELECT ref, sport, a, b, sa, sb, sets, at, masked FROM results WHERE court = ? ORDER BY at DESC LIMIT 20",
   ).bind(code).all();
   return {
     results: results.map((r) => ({
-      ref: r.ref, sport: r.sport, sa: r.sa, sb: r.sb, day: dayOf(r.at),
+      ref: r.ref, sport: r.sport, sa: r.sa, sb: r.sb, sets: JSON.parse(r.sets), day: dayOf(r.at),
       a: r.masked === 1 ? null : r.a, b: r.masked === 1 ? null : r.b,
     })),
   };
@@ -107,8 +110,8 @@ async function save(env, ctx, request, code, body) {
   // Names hidden during the live game stay hidden in its result, and its reports still count.
   const [r] = await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO results (id, court, sport, a, b, sa, sb, at, masked, ref) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, COALESCE((SELECT masked FROM live WHERE id = ?1), 0), COALESCE((SELECT ref FROM live WHERE id = ?1), ?9)) ON CONFLICT (id) DO NOTHING",
-    ).bind(v.id, code, v.sport, v.a, v.b, v.sa, v.sb, now, crypto.randomUUID()),
+      "INSERT INTO results (id, court, sport, a, b, sa, sb, at, sets, masked, ref) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10, COALESCE((SELECT masked FROM live WHERE id = ?1), 0), COALESCE((SELECT ref FROM live WHERE id = ?1), ?9)) ON CONFLICT (id) DO NOTHING",
+    ).bind(v.id, code, v.sport, v.a, v.b, v.sa, v.sb, now, crypto.randomUUID(), v.sets),
     env.DB.prepare("DELETE FROM live WHERE id = ?").bind(v.id),
   ]);
   if (r.meta.changes) {

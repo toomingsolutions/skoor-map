@@ -104,6 +104,12 @@ export default {
   hallName: "Saali nimi, näiteks „Paide Gümnaasiumi võimla“",
   needName: "Palun kirjuta saali nimi.",
   retrying: "Ühendus ei tööta, proovin uuesti…",
+  format: "Kuidas mängite?",
+  fmt1: "1 sett",
+  fmt3: "Kahe võidetud setini",
+  fmt5: "Kolme võidetud setini",
+  fmtPlain: "Lihtsalt loen punkte",
+  undo: "Võta viimane punkt tagasi",
   source: "Lähtekood ja kaasalöömine",
   // [pealkiri / heading, tekst / text]
   about: [

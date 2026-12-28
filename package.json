@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "maplibre-gl": "^6.23.1",
-    "qrcode-generator": "^2.0.4"
+    "qrcode-generator": "^2.0.4",
+    "sport-scoring": "https://codeload.github.com/toomingsolutions/sport-scoring/tar.gz/bc2714cccbc73b4febbf96797ab4392a750f3ee6"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

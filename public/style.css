@@ -54,6 +54,8 @@ input,select,textarea{width:100%;min-height:50px;border:1.5px solid #aebbb4;bord
 .tap span{font-size:22px;font-weight:700;padding:0 60px;overflow-wrap:anywhere}
 .tap strong{font-size:min(38vw,25dvh);line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.04em}
 .minus{position:absolute;right:14px;bottom:14px;width:56px;height:56px;border-radius:50%;background:#0003;color:#fff;font-size:30px;line-height:1}
+.tap strong.long{font-size:min(30vw,20dvh)}.setrow{display:flex;gap:14px;min-height:34px;font-size:25px;font-variant-numeric:tabular-nums;margin-top:6px}.setrow i{font-style:normal;opacity:.75}.setrow .won{opacity:1;font-weight:800}
+.values{position:absolute;left:14px;bottom:14px;display:flex;gap:8px}.values button{min-width:56px;height:56px;border-radius:16px;background:#0003;color:#fff;font-size:20px;font-weight:700}
 .foot{display:flex;gap:10px;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
 .foot button{min-height:54px;border-radius:14px;font-weight:700;padding:0 18px;background:#ffffff1f;color:#fff}
 .foot .done{flex:1;background:var(--go);color:var(--go-ink);font-size:18px}
