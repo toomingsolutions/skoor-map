@@ -3,6 +3,8 @@ export const SITE = {
   name: "Skoor",
   // The address printed on QR signs. Signs stay up for years: choose it once.
   host: "skoor.ee",
+  // The language of the signs; a line in English is added under it.
+  signLanguage: "et",
   operator: "Tooming Solutions OÜ",
   contact: "info@skoor.ee",
   // Where people find the source of the version you run (the AGPL asks for it).
