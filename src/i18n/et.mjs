@@ -120,7 +120,7 @@ export default {
     ],
     [
       "Mida me salvestame?",
-      "Väljaku, spordiala, mängu nimed, skoori ja aja. Teistele näitame ainult kuupäeva. Tulemused kustutame 90 päeva pärast. Sinu asukoht ei jõua meieni: see liigutab ainult kaarti sinu telefonis. IP-aadressi kasutame hetkeks, et piirata rämpsu, ja ei salvesta seda tulemuse juurde.",
+      "Väljaku, spordiala, mängu nimed, skoori ja aja. Teistele näitame ainult kuupäeva. Tulemused kustutame 90 päeva pärast ja varukoopiatest kuni 14 päeva hiljem. Sinu asukoht ei jõua meieni: see liigutab ainult kaarti sinu telefonis. IP-aadressi kasutame hetkeks, et piirata rämpsu, ja ei salvesta seda tulemuse juurde.",
     ],
     [
       "Viga või puuduv väljak?",

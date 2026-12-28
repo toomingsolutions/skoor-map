@@ -46,13 +46,16 @@ async function active(env, ctx, request) {
 const LIVE_FOR = 5 * 60_000; // a game not heard from this long is over or in a pocket
 const LIVE_PER_COURT = 6;
 
-async function live(env, ctx, request) {
-  const key = new Request(new URL("/api/live", request.url));
+async function now(env, ctx, request) {
+  const key = new Request(new URL("/api/now", request.url));
   const hit = await caches.default.match(key);
   if (hit) return hit;
-  const { results } = await env.DB.prepare("SELECT court, ref, sport, a, b, sa, sb, masked FROM live WHERE at > ? ORDER BY at DESC LIMIT 200")
-    .bind(Date.now() - LIVE_FOR).all();
-  const res = json(results.map(({ masked, ...g }) => (masked === 1 ? { ...g, a: null, b: null } : g)), 200, "public, max-age=4");
+  const [{ results }, played] = await env.DB.batch([
+    env.DB.prepare("SELECT court, ref, sport, a, b, sa, sb, masked FROM live WHERE at > ? ORDER BY at DESC LIMIT 200").bind(Date.now() - LIVE_FOR),
+    env.DB.prepare("SELECT n FROM counters WHERE name = 'played'"),
+  ]);
+  const live = results.map(({ masked, ...g }) => (masked === 1 ? { ...g, a: null, b: null } : g));
+  const res = json({ live, played: played.results[0].n }, 200, "public, max-age=4");
   ctx.waitUntil(caches.default.put(key, res.clone()));
   return res;
 }
@@ -102,7 +105,7 @@ async function save(env, ctx, request, code, body) {
     await env.DB.prepare("INSERT INTO court_stats (court, matches) VALUES (?, 1) ON CONFLICT (court) DO UPDATE SET matches = matches + 1")
       .bind(code).run();
     // Whoever looks at the map next sees it (at this location of Cloudflare; elsewhere within the cache's minute).
-    ctx.waitUntil(Promise.all(["/api/active", "/api/live"].map((p) => caches.default.delete(new Request(new URL(p, request.url))))));
+    ctx.waitUntil(Promise.all(["/api/active", "/api/now"].map((p) => caches.default.delete(new Request(new URL(p, request.url))))));
   }
   return json({ ok: true, ref: await env.DB.prepare("SELECT ref FROM results WHERE id = ?").bind(v.id).first("ref") }, 201);
 }
@@ -144,7 +147,7 @@ async function own(env, ctx, request, code, action, id) {
     env.DB.prepare("DELETE FROM results WHERE id = ?").bind(id),
     forget,
   ]);
-  ctx.waitUntil(caches.default.delete(new Request(new URL("/api/active", request.url))));
+  ctx.waitUntil(Promise.all(["/api/active", "/api/now"].map((p) => caches.default.delete(new Request(new URL(p, request.url))))));
   return json({ ok: true });
 }
 
@@ -160,7 +163,7 @@ async function suggest(env, body, code) {
 async function api(request, env, ctx) {
   const { pathname, origin } = new URL(request.url);
   if (pathname === "/api/active" && request.method === "GET") return active(env, ctx, request);
-  if (pathname === "/api/live" && request.method === "GET") return live(env, ctx, request);
+  if (pathname === "/api/now" && request.method === "GET") return now(env, ctx, request);
   // Only the number: .github/workflows/suggestions.yml opens an issue from it.
   if (pathname === "/api/waiting" && request.method === "GET")
     return json({ waiting: await env.DB.prepare(

@@ -9,6 +9,7 @@ import en from "../src/i18n/en.mjs";
 import et from "../src/i18n/et.mjs";
 import { HALL, SCHOOL, flagsOf, withRegister } from "../src/flags.mjs";
 import { plainNames } from "../src/names.mjs";
+import { pace } from "../src/pace.mjs";
 import { SITE } from "../src/site.mjs";
 import { SPORT_KEYS } from "../src/sports.mjs";
 
@@ -82,4 +83,12 @@ test("a hall needs a name", () => {
   const b = { id: "11111111-1111-4111-8111-111111111111", kind: "add", lat: 58.9, lon: 25.5, sports: [0], hall: true };
   assert.equal(checkSuggestion(b, null).error, "empty");
   assert.equal(checkSuggestion({ ...b, name: "Paide võimla" }, null).value.hall, 1);
+});
+test("an open page asks rarely, and a forgotten one not at all", () => {
+  const quiet = { liveHere: false, liveAnywhere: false, idleMinutes: 0 };
+  assert.equal(pace({ ...quiet, page: "map" }), 60);
+  assert.equal(pace({ ...quiet, page: "court" }), 60);
+  assert.equal(pace({ ...quiet, page: "court", liveHere: true, liveAnywhere: true, idleMinutes: 45 }), 10);
+  assert.equal(pace({ ...quiet, page: "map", idleMinutes: 11 }), null);
+  assert.equal(pace({ ...quiet, page: "busy", liveHere: true }), null);
 });
