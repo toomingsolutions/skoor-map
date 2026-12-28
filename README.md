@@ -30,7 +30,7 @@ You can also [host your own copy](docs/self-hosting.md), for your town or countr
 
 - **A court's code is printed on signs: it is never changed or reused.** `data/codes.json` remembers them all.
 - **Little is stored:** the court, sport, score, time and the names people typed. Others see only the date; results are deleted after 90 days.
-- **No live view of casual matches:** it would show where children are.
+- **A game is live only if its players switch it on,** game by game, off by default: a live game shows where people, perhaps children, are right now.
 - **No title for a winner:** courts are shared by several sports and split into smaller ones. The court gets a level instead.
 - **Nothing a visitor suggests reaches the map unread.**
 

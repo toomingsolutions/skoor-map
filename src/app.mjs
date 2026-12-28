@@ -29,6 +29,43 @@ function toast(msg) { $("toast").textContent = msg; $("toast").classList.add("on
 let courts = [], byCode = new Map(), activity = new Map(), filter = -1, map, seq = 0;
 const title = (c) => c[4] || `${c[3].slice(0, 2).map(sportName).join(" / ")}, ${c[5]}`;
 
+// ---------- live games (only those whose players switched it on)
+let liveGames = [];
+async function pollLive() {
+  try {
+    const x = await fetch("/api/live", { cache: "no-store" });
+    if (!x.ok) return;
+    const next = await x.json();
+    const changed = JSON.stringify(next) !== JSON.stringify(liveGames);
+    liveGames = next;
+    if (!changed) return;
+    map?.getSource("live")?.setData(liveGeo());
+    drawTally();
+    dispatchEvent(new Event("live"));
+  } catch { /* offline: try again later */ }
+}
+const fetchActive = () => fetch("/api/active", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject(new Error("active"))));
+const setActivity = (rows) => { activity = new Map(rows.map(([code, matches, sign, hidden]) => [code, { matches, sign, hidden }])); };
+// An open map learns of newly played courts by itself.
+async function pollActive() {
+  try {
+    const before = JSON.stringify([...activity]);
+    const rows = await fetchActive();
+    // A game saved on this phone a moment ago may be missing from an answer that is up to a minute old.
+    const mine = new Map(activity);
+    setActivity(rows);
+    for (const [code, a] of mine) if ((activity.get(code)?.matches ?? 0) < a.matches) activity.set(code, a);
+    if (JSON.stringify([...activity]) !== before) { refresh(); drawTally(); }
+  } catch { /* offline: try again later */ }
+}
+const liveGeo = () => ({ type: "FeatureCollection", features: [...new Set(liveGames.map((g) => g.court))].map((k) => byCode.get(k)).filter(Boolean).map((c) => ({ type: "Feature", geometry: { type: "Point", coordinates: [c[2], c[1]] }, properties: { code: c[0] } })) });
+// Often on a court's page, slowly on the map, never while keeping score or out of sight.
+let rounds = 0;
+(function loop() {
+  const p = location.pathname, busy = document.hidden || /\/(m|silt)$/.test(p) || !courts.length;
+  (busy ? Promise.resolve() : Promise.all([pollLive(), ++rounds % (p.startsWith("/v/") ? 6 : 2) ? null : pollActive()])).then(() => setTimeout(loop, p.startsWith("/v/") ? 5000 : 15000));
+})();
+
 // ---------- map
 const geo = () => ({
   type: "FeatureCollection",
@@ -50,14 +87,18 @@ function startMap() {
     map.addLayer({ id: "clusters", type: "circle", source: "courts", filter: ["has", "point_count"], paint: { "circle-color": "#12372a", "circle-opacity": 0.92, "circle-radius": ["step", ["get", "point_count"], 17, 20, 21, 100, 27, 400, 33], "circle-stroke-width": 4, "circle-stroke-color": ["case", [">", ["get", "lit"], 0], "#ff6b35", "#ffffffaa"] } });
     map.addLayer({ id: "count", type: "symbol", source: "courts", filter: ["has", "point_count"], layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-allow-overlap": true }, paint: { "text-color": "#ffffff" } });
     map.addLayer({ id: "dots", type: "circle", source: "courts", filter: ["!", ["has", "point_count"]], paint: { "circle-color": ["case", ["==", ["get", "lit"], 1], "#ff6b35", "#7d8f86"], "circle-radius": ["case", ["==", ["get", "lit"], 1], 11, 9], "circle-stroke-width": 3, "circle-stroke-color": "#fff" } });
+    map.addSource("live", { type: "geojson", data: liveGeo() });
+    map.addLayer({ id: "pulse", type: "circle", source: "live", paint: { "circle-color": "#e11d2e", "circle-opacity": 0.3, "circle-radius": 20 } });
+    map.addLayer({ id: "livedots", type: "circle", source: "live", paint: { "circle-color": "#e11d2e", "circle-radius": 9, "circle-stroke-width": 3, "circle-stroke-color": "#fff" } });
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) setInterval(() => { if (liveGames.length && !document.hidden) { const w = (Date.now() % 1500) / 1500; map.setPaintProperty("pulse", "circle-radius", 10 + 18 * w); map.setPaintProperty("pulse", "circle-opacity", 0.45 * (1 - w)); } }, 60);
     map.on("click", (e) => {
       const p = 8, box = [[e.point.x - p, e.point.y - p], [e.point.x + p, e.point.y + p]];
-      const f = map.queryRenderedFeatures(box, { layers: ["clusters", "dots"] })[0];
+      const f = map.queryRenderedFeatures(box, { layers: ["livedots", "clusters", "dots"] })[0];
       if (!f) return;
       if (f.properties.code) return go(`/v/${f.properties.code}`);
       map.getSource("courts").getClusterExpansionZoom(f.properties.cluster_id).then((zoom) => map.easeTo({ center: f.geometry.coordinates, zoom: zoom + 0.3 }));
     });
-    for (const l of ["clusters", "dots"]) {
+    for (const l of ["livedots", "clusters", "dots"]) {
       map.on("mouseenter", l, () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", l, () => (map.getCanvas().style.cursor = ""));
     }
@@ -88,8 +129,15 @@ function drawTop() {
       h("button", { onclick: () => { lang = lang === "et" ? "en" : "et"; mem.set("lang", lang); drawTop(); if (map?.isStyleLoaded()) labels(); route(); } }, lang === "et" ? "EN" : "ET"),
       h("button", { class: "near", onclick: near }, t("near"))),
     h("div", { class: "chips" }, chip(-1, t("all")), SPORTS.map((_, i) => i).filter((i) => counts[i] > 5 && SPORTS[i][0] !== "other").sort((a, b) => counts[b] - counts[a]).map((i) => chip(i, sportName(i)))),
-    h("div", { class: "under" }, h("div", { class: "tally" }, `🏆 ${t("lit")([...activity.values()].filter((a) => a.matches).length, courts.length)}${myCourts().length ? ` · ${t("mine")(myCourts().length)}` : ""}`), h("button", { class: "tally add", onclick: () => go("/lisa") }, t("add"))),
+    h("div", { class: "under" }, h("div", { class: "tally", id: "livetally", hidden: true }), h("div", { class: "tally", id: "playedtally" }, playedText()), h("button", { class: "tally add", onclick: () => go("/lisa") }, t("add"))),
   );
+  drawTally();
+}
+const playedText = () => `🏆 ${t("lit")([...activity.values()].filter((a) => a.matches).length, courts.length)}${myCourts().length ? ` · ${t("mine")(myCourts().length)}` : ""}`;
+function drawTally() {
+  if ($("playedtally")) $("playedtally").textContent = playedText();
+  const e = $("livetally");
+  if (e) { e.hidden = !liveGames.length; e.replaceChildren(h("span", { class: "dot" }), ` ${t("liveCount")(liveGames.length)}`); }
 }
 
 // ---------- pages
@@ -126,7 +174,18 @@ function levelBox(c) {
   return h("div", { class: "level" }, h("strong", {}, `${"★".repeat(l.n)}${"☆".repeat(5 - l.n)} ${t("levels")[l.n]}`), h("div", { class: "small" }, [n && t("played")(n), l.next && t("next")(l.next)].filter(Boolean).join(" · ")));
 }
 async function courtPage(c) {
-  const mine = seq, list = h("div", {}, h("p", { class: "soft" }, "…"));
+  const mine = seq, list = h("div", {}, h("p", { class: "soft" }, "…")), now = h("div", { "aria-live": "polite" });
+  let playing = "";
+  const drawNow = () => {
+    if (mine !== seq) return removeEventListener("live", drawNow);
+    const games = liveGames.filter((g) => g.court === c[0]), refs = games.map((g) => g.ref).join();
+    if (playing && refs !== playing) { removeEventListener("live", drawNow); if (!games.length || refs.length < playing.length) return route(); }
+    playing = refs;
+    now.replaceChildren(...games.map((g) => h("div", { class: "livebox" }, h("div", { class: "small" }, h("span", { class: "dot" }), ` ${t("liveNow")} · ${sportName(sportIdx(g.sport))}`),
+      h("div", { class: "line" }, h("span", {}, g.a ?? t("anon")), h("b", {}, `${g.sa} : ${g.sb}`), h("span", {}, g.b ?? t("anon"))),
+      g.a !== null && h("button", { class: "small", onclick: async () => { if (!confirm(t("reportAsk"))) return; try { await post(c[0], "report", { ref: g.ref }); toast(t("hidden")); } catch { toast(t("slow")); } } }, t("report")))));
+  };
+  addEventListener("live", drawNow);
   const game = loadGame(c[0]);
   show(
     head(title(c), [...c[3].map(sportName), c[5]].join(" · "), () => go("/")),
@@ -134,10 +193,13 @@ async function courtPage(c) {
     h("div", { class: "row" },
       h("a", { class: "second", href: `https://www.google.com/maps/dir/?api=1&destination=${c[1]},${c[2]}`, target: "_blank", rel: "noopener" }, t("dir")),
       h("a", { class: "second", href: "https://easysportstream.com/", target: "_blank", rel: "noopener" }, t("film"))),
+    now,
     levelBox(c),
     list,
     h("div", { class: "row", style: "justify-content:space-between;margin-top:12px" }, h("button", { class: "link", onclick: () => wrongPage(c) }, t("wrong")), h("button", { class: "link", onclick: () => go(`/v/${c[0]}/silt`) }, `${t("qr")} ${c[0]}`)),
   );
+  drawNow();
+  pollLive();
   const wide = innerWidth >= 760;
   map?.easeTo({ center: [c[2], c[1]], zoom: Math.max(map.getZoom(), 15), padding: wide ? { left: 420, top: 0, right: 0, bottom: 0 } : { bottom: innerHeight * 0.5, top: 90, left: 0, right: 0 } });
   try {
@@ -220,38 +282,69 @@ function signPage(c) {
 const gameKey = (code) => `game:${code}`;
 function loadGame(code) { try { const g = JSON.parse(mem.get(gameKey(code))); return g?.id && Date.now() - g.t < 12 * 3600e3 ? g : null; } catch { return null; } }
 let lock;
+// Sends the newest score of a live game, one request at a time.
+let sending = false, again = null, inFlight = Promise.resolve();
+// Takes the game off the map, after any score still on its way: that one would put it back.
+async function endLive(c, g) {
+  again = null;
+  await inFlight;
+  await post(c[0], "end", { id: g.id });
+}
+async function sendLive(c, g) {
+  if (!g.live) return;
+  if (sending) { again = [c, g]; return; }
+  sending = true;
+  const sent = post(c[0], "live", g);
+  inFlight = sent.catch(() => {});
+  try { await sent; } catch (e) { if (g.live && e.code && e.code !== "slow_down") { g.live = false; mem.set(gameKey(c[0]), JSON.stringify(g)); $("golive")?.setAttribute("aria-pressed", "false"); toast(t(e.code === "name" ? "badName" : "liveFail")); } }
+  await new Promise((ok) => setTimeout(ok, 1200));
+  sending = false;
+  if (again) { const [x, y] = again; again = null; sendLive(x, y); }
+}
+let beat;
 const awake = async () => { try { lock = await navigator.wakeLock?.request("screen"); } catch { /* not allowed: fine */ } };
-document.addEventListener("visibilitychange", () => { if (!document.hidden && /\/m$/.test(location.pathname)) awake(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !/\/(m|silt)$/.test(location.pathname)) { pollLive(); pollActive(); } if (!document.hidden && /\/m$/.test(location.pathname)) awake(); });
 
 function playPage(c) {
   const g = loadGame(c[0]);
   if (g) return scorePage(c, g);
   const options = [...new Set([...c[3], ...SPORTS.keys()])];
   const sport = h("select", { id: "sp" }, options.map((i) => h("option", { value: SPORTS[i][0] }, sportName(i))));
-  const a = h("input", { id: "na", maxlength: 20, placeholder: t("blue"), autocomplete: "off" }), b = h("input", { id: "nb", maxlength: 20, placeholder: t("red"), autocomplete: "off" });
+  const a = h("input", { id: "na", maxlength: 20, placeholder: t("blue"), autocomplete: "off" }), b = h("input", { id: "nb", maxlength: 20, placeholder: t("red"), autocomplete: "off" }), live = h("input", { id: "lv", type: "checkbox" });
   sheet(head(t("play"), title(c), () => go(`/v/${c[0]}`)),
-    h("form", { onsubmit: (e) => { e.preventDefault(); const game = { id: uuid(), sport: sport.value, a: a.value.trim() || t("blue"), b: b.value.trim() || t("red"), sa: 0, sb: 0, t: Date.now() }; mem.set(gameKey(c[0]), JSON.stringify(game)); scorePage(c, game); } },
-      h("label", { for: "sp" }, t("sport")), sport, h("label", { for: "na" }, t("sideA")), a, h("label", { for: "nb" }, t("sideB")), b, h("p", { class: "small soft" }, t("nameHint")), h("button", { class: "main" }, t("start"))));
+    h("form", { onsubmit: (e) => { e.preventDefault(); const game = { id: uuid(), sport: sport.value, a: a.value.trim() || t("blue"), b: b.value.trim() || t("red"), sa: 0, sb: 0, t: Date.now(), live: live.checked }; mem.set(gameKey(c[0]), JSON.stringify(game)); scorePage(c, game); } },
+      h("label", { for: "sp" }, t("sport")), sport, h("label", { for: "na" }, t("sideA")), a, h("label", { for: "nb" }, t("sideB")), b, h("p", { class: "small soft" }, t("nameHint")), h("label", { class: "check" }, live, h("span", {}, t("liveShow"))), h("p", { class: "small soft" }, t("liveHint")), h("button", { class: "main" }, t("start"))));
 }
 const uuid = () => crypto.randomUUID();
 function scorePage(c, g) {
   awake();
-  const leave = () => { lock?.release().catch(() => {}); go(`/v/${c[0]}`); };
+  clearInterval(beat);
+  beat = setInterval(() => { if (!/\/m$/.test(location.pathname)) return clearInterval(beat); if (!document.hidden) sendLive(c, g); }, 60_000);
+  sendLive(c, g);
+  const leave = () => { clearInterval(beat); lock?.release().catch(() => {}); go(`/v/${c[0]}`); };
   const side = (k, name) => {
     const n = h("strong", {}, String(g[k]));
-    const add = (d) => () => { g[k] = addPoint(g[k], d); n.textContent = g[k]; mem.set(gameKey(c[0]), JSON.stringify(g)); };
+    const add = (d) => () => { g[k] = addPoint(g[k], d); n.textContent = g[k]; mem.set(gameKey(c[0]), JSON.stringify(g)); sendLive(c, g); };
     return h("div", { class: "side" }, h("button", { class: "tap", onclick: add(1) }, h("span", {}, name), n), h("button", { class: "minus", "aria-label": `${name}: ${t("minus")}`, onclick: add(-1) }, "−"));
   };
   $("panel").hidden = true; $("full").hidden = false;
   $("full").replaceChildren(h("div", { class: "sides" }, side("sa", g.a), side("sb", g.b)),
-    h("div", { class: "foot" }, h("button", { onclick: () => { if (confirm(t("quitAsk"))) { mem.set(gameKey(c[0]), null); leave(); } } }, t("quit")), h("button", { class: "done", onclick: () => endPage(c, g, leave) }, t("finish"))));
+    h("button", { id: "golive", "aria-pressed": String(!!g.live), onclick: (e) => {
+      if (!g.live && !confirm(t("liveAsk"))) return;
+      g.live = !g.live; mem.set(gameKey(c[0]), JSON.stringify(g));
+      e.currentTarget.setAttribute("aria-pressed", String(g.live)); e.currentTarget.lastChild.textContent = t(g.live ? "liveOn" : "liveShow");
+      if (g.live) sendLive(c, g); else { endLive(c, g).then(() => toast(t("liveOff")), () => toast(t("slow"))); }
+    } }, h("span", { class: "dot" }), h("span", {}, t(g.live ? "liveOn" : "liveShow"))),
+    h("div", { class: "foot" }, h("button", { onclick: () => { if (confirm(t("quitAsk"))) { if (g.live) { g.live = false; endLive(c, g).catch(() => {}); } mem.set(gameKey(c[0]), null); leave(); } } }, t("quit")), h("button", { class: "done", onclick: () => endPage(c, g, leave) }, t("finish"))));
 }
 function endPage(c, g, leave) {
   const a = h("input", { id: "na", maxlength: 20, value: g.a }), b = h("input", { id: "nb", maxlength: 20, value: g.b });
   const save = h("button", { class: "main", onclick: async () => {
-    g.a = a.value.trim(); g.b = b.value.trim(); mem.set(gameKey(c[0]), JSON.stringify(g)); save.disabled = true;
+    g.a = a.value.trim(); g.b = b.value.trim(); mem.set(gameKey(c[0]), JSON.stringify(g)); save.disabled = true; again = null;
     try {
+      await inFlight;
       await post(c[0], "result", g);
+      g.live = false;
       mem.set(gameKey(c[0]), null);
       const s = activity.get(c[0]) ?? { matches: 0 }; activity.set(c[0], { ...s, matches: s.matches + 1 }); refresh();
       mem.set("mine", JSON.stringify([...new Set([...myCourts(), c[0]])])); drawTop();
@@ -267,7 +360,7 @@ function infoPage() {
 }
 
 addEventListener("popstate", route);
-const [list, act] = await Promise.all([fetch("/courts.json").then((r) => r.json()), fetch("/api/active").then((r) => (r.ok ? r.json() : [])).catch(() => [])]);
+const [list, act] = await Promise.all([fetch("/courts.json").then((r) => r.json()), fetchActive().catch(() => [])]);
 courts = list.courts; byCode = new Map(courts.map((c) => [c[0], c]));
-activity = new Map(act.map(([code, matches, sign, hidden]) => [code, { matches, sign, hidden }]));
+setActivity(act);
 drawTop(); startMap(); route();
