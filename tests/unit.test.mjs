@@ -9,7 +9,7 @@ import en from "../src/i18n/en.mjs";
 import et from "../src/i18n/et.mjs";
 import { HALL, SCHOOL, flagsOf, withRegister } from "../src/flags.mjs";
 import { plainNames } from "../src/names.mjs";
-import { addRally, checkState, replay, summary, tapValues } from "../src/rules.mjs";
+import { addRally, checkState, replay, setPoints, summary, tapValues } from "../src/rules.mjs";
 import { pace } from "../src/pace.mjs";
 import { orLastGood } from "../src/stale.mjs";
 import { SITE } from "../src/site.mjs";
@@ -101,18 +101,30 @@ test("when the database fails, the last good answer is given; without one the er
   assert.deepEqual(await orLastGood(store, url, wait, async () => ({ n: 1 })), { body: { n: 1 }, stale: false });
   assert.deepEqual(await orLastGood(store, url, wait, fail, (x) => ({ ...x, live: [] })), { body: { n: 1, live: [] }, stale: true });
 });
+const game = (sport, bestOf, points = "", to) => ({ sport, bestOf, points, to });
 test("a game by the rules: points in order, undo, and the result line", () => {
-  let p = ""; for (const x of "hhhh".repeat(6)) p = addRally("tennis", 3, p, x);
-  assert.deepEqual(summary(replay("tennis", 3, p)), { sa: 1, sb: 0, sets: [[6, 0]] });
-  for (const x of "aaaa") p = addRally("tennis", 3, p, x);
-  assert.deepEqual(summary(replay("tennis", 3, p)), { sa: 1, sb: 0, sets: [[6, 0], [0, 1]] });
-  const over = "h".repeat(21); assert.equal(addRally("badminton", 1, over, "h"), over);
-  assert.deepEqual(summary(replay("badminton", 1, over)), { sa: 21, sb: 0, sets: null });
-  assert.deepEqual(summary(replay("volleyball", 3, "hha")), { sa: 2, sb: 1, sets: null });
+  const g = game("tennis", 3); for (const x of "hhhh".repeat(6)) g.points = addRally(g, x);
+  assert.deepEqual(summary(replay(g)), { sa: 1, sb: 0, sets: [[6, 0]] });
+  for (const x of "aaaa") g.points = addRally(g, x);
+  assert.deepEqual(summary(replay(g)), { sa: 1, sb: 0, sets: [[6, 0], [0, 1]] });
+  const over = game("badminton", 1, "h".repeat(21)); assert.equal(addRally(over, "h"), over.points);
+  assert.deepEqual(summary(replay(over)), { sa: 21, sb: 0, sets: null });
+  assert.deepEqual(summary(replay(game("volleyball", 3, "hha"))), { sa: 2, sb: 1, sets: null });
   assert.deepEqual(tapValues("basketball"), [1, 2, 3]);
 });
+test("shorter sets, and a set ended early", () => {
+  assert.deepEqual(setPoints("volleyball"), [25, 21, 15, 11]);
+  assert.deepEqual(setPoints("table_tennis"), [11, 21, 15]);
+  assert.deepEqual(setPoints("tennis"), []);
+  assert.deepEqual(replay(game("volleyball", 3, "h".repeat(15), 15)).sets, [[15, 0], [0, 0]]);
+  assert.equal(replay(game("volleyball", 3, "h".repeat(21) + "a".repeat(21) + "h".repeat(15), 21)).matchWinner, "home");
+  assert.equal(replay(game("volleyball", 3, "h".repeat(11) + "a".repeat(11) + "h".repeat(11), 11)).matchWinner, "home");
+  const g = game("volleyball", 3, "ha"); assert.equal(addRally(g, "|"), "ha");
+  g.points = addRally({ ...g, points: "hah" }, "|"); assert.deepEqual(replay(g).sets, [[2, 1], [0, 0]]);
+  for (const sport of ["volleyball", "beachvolleyball", "badminton", "table_tennis", "squash"]) for (const to of setPoints(sport)) assert.ok(checkState(sport, replay(game(sport, 3, "hhah|aa|h", to))), sport + to);
+});
 test("the server believes only a possible score, and works out the result itself", () => {
-  const st = replay("table_tennis", 3, "h".repeat(11) + "a".repeat(3));
+  const st = replay(game("table_tennis", 3, "h".repeat(11) + "a".repeat(3)));
   assert.deepEqual(checkState("table_tennis", st), { sa: 1, sb: 0, sets: [[11, 0], [0, 3]], pts: ["0", "3"] });
   assert.equal(checkState("table_tennis", { ...st, sets: [[14, 0], [0, 3]] }), null);
   assert.equal(checkState("tennis", st), null);

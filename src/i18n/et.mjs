@@ -110,6 +110,9 @@ export default {
   fmt5: "Kolme võidetud setini",
   fmtPlain: "Lihtsalt loen punkte",
   undo: "Võta viimane punkt tagasi",
+  setTo: "Sett kestab",
+  upTo: (n) => `${n} punktini`,
+  endSet: "Lõpeta sett",
   source: "Lähtekood ja kaasalöömine",
   // [pealkiri / heading, tekst / text]
   about: [
