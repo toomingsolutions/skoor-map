@@ -86,9 +86,9 @@ function startMap() {
   map.on("load", () => {
     labels();
     map.addSource("courts", { type: "geojson", data: geo(), cluster: true, clusterRadius: 48, clusterMaxZoom: 13, clusterProperties: { lit: ["+", ["get", "lit"]] } });
-    map.addLayer({ id: "clusters", type: "circle", source: "courts", filter: ["has", "point_count"], paint: { "circle-color": "#12372a", "circle-opacity": 0.92, "circle-radius": ["step", ["get", "point_count"], 17, 20, 21, 100, 27, 400, 33], "circle-stroke-width": 4, "circle-stroke-color": ["case", [">", ["get", "lit"], 0], "#ff6b35", "#ffffffaa"] } });
+    map.addLayer({ id: "clusters", type: "circle", source: "courts", filter: ["has", "point_count"], paint: { "circle-color": "#1a4d35", "circle-opacity": 0.92, "circle-radius": ["step", ["get", "point_count"], 17, 20, 21, 100, 27, 400, 33], "circle-stroke-width": 4, "circle-stroke-color": ["case", [">", ["get", "lit"], 0], "#f2a21f", "#ffffffaa"] } });
     map.addLayer({ id: "count", type: "symbol", source: "courts", filter: ["has", "point_count"], layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-allow-overlap": true }, paint: { "text-color": "#ffffff" } });
-    map.addLayer({ id: "dots", type: "circle", source: "courts", filter: ["!", ["has", "point_count"]], paint: { "circle-color": ["case", ["==", ["get", "lit"], 1], "#ff6b35", "#7d8f86"], "circle-radius": ["case", ["==", ["get", "lit"], 1], 11, 9], "circle-stroke-width": 3, "circle-stroke-color": "#fff" } });
+    map.addLayer({ id: "dots", type: "circle", source: "courts", filter: ["!", ["has", "point_count"]], paint: { "circle-color": ["case", ["==", ["get", "lit"], 1], "#f2a21f", "#7d8f86"], "circle-radius": ["case", ["==", ["get", "lit"], 1], 11, 9], "circle-stroke-width": 3, "circle-stroke-color": "#fff" } });
     map.addSource("live", { type: "geojson", data: liveGeo() });
     map.addLayer({ id: "pulse", type: "circle", source: "live", paint: { "circle-color": "#e11d2e", "circle-opacity": 0.3, "circle-radius": 20 } });
     map.addLayer({ id: "livedots", type: "circle", source: "live", paint: { "circle-color": "#e11d2e", "circle-radius": 9, "circle-stroke-width": 3, "circle-stroke-color": "#fff" } });
@@ -289,8 +289,16 @@ function wrongPage(c) {
 function signPage(c) {
   const url = `https://${SITE.host}/v/${c[0]}`, q = qrcode(0, "Q");
   q.addData(url); q.make();
-  const box = h("div"); box.innerHTML = q.createSvgTag({ cellSize: 8, margin: 32, scalable: true }); // library output, no user text
-  sheet(h("div", { class: "sign" }, h("button", { class: "link noprint", onclick: () => go(`/v/${c[0]}`) }, `← ${t("back")}`), h("h1", {}, t("scan")), box, h("div", { class: "addr" }, `${SITE.host}/v/${c[0]}`), h("p", {}, title(c)), h("p", { class: "soft" }, t("free")), h("div", { class: "noprint" }, h("button", { class: "main", onclick: () => print() }, t("print")), h("p", { class: "small soft" }, t("ask")))));
+  const L = T[SITE.signLanguage], box = h("div", { class: "a4qr" }), lines = h("div");
+  box.innerHTML = q.createSvgTag({ cellSize: 8, margin: 0, scalable: true }); // library output, no user text
+  lines.innerHTML = '<svg class="a4lines" viewBox="0 0 210 297" aria-hidden="true"><path d="M7 7H203V290H7ZM7 148.5H36M174 148.5H203M7 37a30 30 0 0 0 30-30M203 37a30 30 0 0 1-30-30M7 260a30 30 0 0 1 30 30M203 260a30 30 0 0 0-30 30"/></svg>';
+  const name = c[4] || `${c[3].slice(0, 2).map((i) => SPORTS[i][SITE.signLanguage === "et" ? 1 : 2]).join(" / ")}, ${c[5]}`;
+  sheet(h("div", { class: "sign" },
+    h("div", { class: "noprint" }, h("button", { class: "link", onclick: () => go(`/v/${c[0]}`) }, `← ${t("back")}`), h("button", { class: "main", onclick: () => print() }, t("print")), h("p", { class: "small soft" }, `${t("signPrint")} ${t("ask")}`)),
+    h("div", { class: "a4wrap" }, h("div", { class: "a4", lang: SITE.signLanguage }, lines,
+      h("div", { class: "a4brand" }, h("img", { src: "/icon.svg", alt: "" }), SITE.name), h("div", { class: "a4title" }, L.scan), h("div", { class: "a4sub" }, L.signDo, h("br"), L.signWhy), box,
+      h("div", { class: "a4addr" }, `${SITE.host}/v/${c[0]}`), h("div", { class: name.length > 36 ? "a4name long" : "a4name" }, name),
+      h("div", { class: "a4foot" }, L.free, h("br"), h("span", { lang: "en" }, en.signShort), h("br"), SITE.contact)))));
 }
 
 // ---------- playing: the match lives on this phone until it is saved
