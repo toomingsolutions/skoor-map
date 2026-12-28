@@ -109,6 +109,9 @@ export default {
   fmt5: "Best of 5 sets",
   fmtPlain: "Just count points",
   undo: "Take back the last point",
+  setTo: "Each set goes",
+  upTo: (n) => `to ${n} points`,
+  endSet: "End set",
   source: "Source code and contributing",
   // [pealkiri / heading, tekst / text]
   about: [
