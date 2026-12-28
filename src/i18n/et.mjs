@@ -95,6 +95,14 @@ export default {
   liveNow: "Praegu käib",
   liveCount: (n) => n === 1 ? "1 mäng käib" : `${n} mängu käib`,
   liveFail: "Mängu ei saanud otse näidata. Skoor on telefonis alles.",
+  halls: "Saalid",
+  access: "Saal: ligipääs kokkuleppel haldajaga.",
+  typeOut: "Väliväljak",
+  typeHall: "Võimla või saal",
+  type: "Mis koht see on?",
+  allSports: "Vali kõik alad, mida siin mängitakse",
+  hallName: "Saali nimi, näiteks „Paide Gümnaasiumi võimla“",
+  needName: "Palun kirjuta saali nimi.",
   source: "Lähtekood ja kaasalöömine",
   // [pealkiri / heading, tekst / text]
   about: [
@@ -104,7 +112,7 @@ export default {
     ],
     [
       "Otsemäng",
-      "Mäng on teistele otse näha ainult siis, kui mängijad selle ise sisse lülitavad. Muidu näeb tulemust alles pärast salvestamist.",
+      "Mäng on teistele otse näha ainult siis, kui mängijad selle ise sisse lülitavad. Muidu näeb tulemust alles pärast salvestamist. Koolide väljakutel ja saalides otsemänge ei näidata.",
     ],
     [
       "Väljaku tase",
@@ -124,7 +132,7 @@ export default {
     ],
     [
       "Kaart",
-      "Väljakute andmed: © OpenStreetMapi kaasautorid, litsents ODbL. Kaardipildi annab OpenFreeMap, mille server näeb kaardi laadimisel sinu IP-aadressi.",
+      "Väljakute andmed: © OpenStreetMapi kaasautorid, litsents ODbL. Saalid ning osa väljakuid ja nimesid: Eesti spordiregistri avaandmed, CC BY 4.0, meie muudetud ja kokku pandud. Kaardipildi annab OpenFreeMap, mille server näeb kaardi laadimisel sinu IP-aadressi.",
     ],
     [
       "Kes seda teeb?",

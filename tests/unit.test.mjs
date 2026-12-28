@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { applyEdits, codeFor, convert } from "../scripts/courts.mjs";
+import { overlay, places } from "../scripts/register.mjs";
 import { addPoint, level } from "../src/game.mjs";
 import { checkSuggestion } from "../src/suggest.mjs";
 import en from "../src/i18n/en.mjs";
 import et from "../src/i18n/et.mjs";
+import { HALL, SCHOOL, flagsOf, withRegister } from "../src/flags.mjs";
 import { plainNames } from "../src/names.mjs";
 import { SITE } from "../src/site.mjs";
 import { SPORT_KEYS } from "../src/sports.mjs";
@@ -59,4 +61,25 @@ test("both languages have the same texts", () => {
 test("only typed names can be reported", () => {
   assert.ok(plainNames("Sinised", "Punased") && plainNames("Reds", "Blues"));
   assert.ok(!plainNames("Sinised", "Karud"));
+});
+const facility = (id, name, lat, kind, sports, extra = {}) => ({ rajatisid: id, rajatisnimi: name, kompleks: "", valdajanimi: "", ehstaatus: "Spordialases kasutuses", kaart_laius: String(lat), kaart_pikkus: "25.5", asustusyksus: "Paide linn", omanikepost: "secret@example.ee", paigad: { x: { staatus: "Spordialases kasutuses", objektliiknimi: kind, spordialad: Object.fromEntries(sports.map((x, i) => [i, { spordiala: x }])) } }, ...extra });
+test("the register gives halls, names and missing courts, and nothing about owners", () => {
+  const list = places([facility("1", "Paide Kooli võimla", 58.9, "Pallimängude saal", ["Korvpall", "Võrkpall"]), facility("2", "Karja tn plats", 58.9, "Korvpalliplats", ["Korvpall"]), facility("3", "Uus plats", 58.95, "Korvpalliplats", ["Korvpall"]), facility("4", "Jõusaal", 58.9, "Jõu-, tõste- või muu trenažööride saal", ["Tõstesport"])]);
+  const court = ["ABCD", 58.9003, 25.5, [0], "", "Paide"], codes = { w1: "ABCD" }, out = overlay(list, [court], codes);
+  assert.deepEqual(out.change, { ABCD: ["Karja tn plats", 0] });
+  assert.deepEqual(out.add.map((c) => [c[4], c[5], c[6]]).sort(), [["Paide Kooli võimla", "Paide", HALL | SCHOOL], ["Uus plats", "Paide", 0]]);
+  assert.ok(!JSON.stringify(out).includes("@"));
+  const all = withRegister([court], out);
+  assert.equal(all.length, 3);
+  assert.equal(all[0][4], "Karja tn plats");
+  assert.deepEqual(withRegister([court], null), [court]);
+});
+test("schools are known by name; universities are not schools", () => {
+  assert.ok(flagsOf(["A", 0, 0, [0], "Rocca al Mare Kooli staadion", ""]) & SCHOOL);
+  assert.ok(!(flagsOf(["A", 0, 0, [0], "Tallinna Ülikooli saal", ""]) & SCHOOL));
+});
+test("a hall needs a name", () => {
+  const b = { id: "11111111-1111-4111-8111-111111111111", kind: "add", lat: 58.9, lon: 25.5, sports: [0], hall: true };
+  assert.equal(checkSuggestion(b, null).error, "empty");
+  assert.equal(checkSuggestion({ ...b, name: "Paide võimla" }, null).value.hall, 1);
 });
