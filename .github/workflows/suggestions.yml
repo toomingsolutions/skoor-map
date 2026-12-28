@@ -17,7 +17,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TITLE: "Court suggestions are waiting on skoor.ee"
+      TITLE: "Suggestions or reports are waiting on skoor.ee"
     steps:
       - run: |
           set -euo pipefail

@@ -1,4 +1,5 @@
 import codes from "../data/live-codes.json";
+import { plainNames } from "./names.mjs";
 import { SPORT_KEYS } from "./sports.mjs";
 import { checkSuggestion, cleanText } from "./suggest.mjs";
 
@@ -49,7 +50,7 @@ async function live(env, ctx, request) {
   if (hit) return hit;
   const { results } = await env.DB.prepare("SELECT court, ref, sport, a, b, sa, sb, masked FROM live WHERE at > ? ORDER BY at DESC LIMIT 200")
     .bind(Date.now() - LIVE_FOR).all();
-  const res = json(results.map(({ masked, ...g }) => (masked ? { ...g, a: null, b: null } : g)), 200, "public, max-age=4");
+  const res = json(results.map(({ masked, ...g }) => (masked === 1 ? { ...g, a: null, b: null } : g)), 200, "public, max-age=4");
   ctx.waitUntil(caches.default.put(key, res.clone()));
   return res;
 }
@@ -70,12 +71,12 @@ async function showLive(env, code, body) {
 
 async function court(env, code) {
   const { results } = await env.DB.prepare(
-    "SELECT id, sport, a, b, sa, sb, at, masked FROM results WHERE court = ? ORDER BY at DESC LIMIT 20",
+    "SELECT ref, sport, a, b, sa, sb, at, masked FROM results WHERE court = ? ORDER BY at DESC LIMIT 20",
   ).bind(code).all();
   return json({
     results: results.map((r) => ({
-      id: r.id, sport: r.sport, sa: r.sa, sb: r.sb, day: dayOf(r.at),
-      a: r.masked ? null : r.a, b: r.masked ? null : r.b,
+      ref: r.ref, sport: r.sport, sa: r.sa, sb: r.sb, day: dayOf(r.at),
+      a: r.masked === 1 ? null : r.a, b: r.masked === 1 ? null : r.b,
     })),
   });
 }
@@ -87,11 +88,11 @@ async function save(env, ctx, request, code, body) {
   const n = await env.DB.prepare("SELECT count(*) AS n FROM (SELECT 1 FROM results WHERE court = ? AND at > ? LIMIT ?)")
     .bind(code, now - DAY, PER_COURT_PER_DAY).first("n");
   if (n >= PER_COURT_PER_DAY) return json({ error: "busy" }, 429);
-  // Names hidden during the live game stay hidden in its result.
+  // Names hidden during the live game stay hidden in its result, and its reports still count.
   const [r] = await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO results (id, court, sport, a, b, sa, sb, at, masked) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, COALESCE((SELECT masked FROM live WHERE id = ?1), 0)) ON CONFLICT (id) DO NOTHING",
-    ).bind(v.id, code, v.sport, v.a, v.b, v.sa, v.sb, now),
+      "INSERT INTO results (id, court, sport, a, b, sa, sb, at, masked, ref) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, COALESCE((SELECT masked FROM live WHERE id = ?1), 0), COALESCE((SELECT ref FROM live WHERE id = ?1), ?9)) ON CONFLICT (id) DO NOTHING",
+    ).bind(v.id, code, v.sport, v.a, v.b, v.sa, v.sb, now, crypto.randomUUID()),
     env.DB.prepare("DELETE FROM live WHERE id = ?").bind(v.id),
   ]);
   if (r.meta.changes) {
@@ -100,7 +101,48 @@ async function save(env, ctx, request, code, body) {
     // Whoever looks at the map next sees it (at this location of Cloudflare; elsewhere within the cache's minute).
     ctx.waitUntil(Promise.all(["/api/active", "/api/live"].map((p) => caches.default.delete(new Request(new URL(p, request.url))))));
   }
-  return json({ ok: true }, 201);
+  return json({ ok: true, ref: await env.DB.prepare("SELECT ref FROM results WHERE id = ?").bind(v.id).first("ref") }, 201);
+}
+
+// Two different people are enough to hide a game's names; one leaves it for us to look at.
+const REPORTS_TO_HIDE = 2;
+async function report(env, code, ref, address) {
+  if (typeof ref !== "string") return json({ error: "ref" }, 400);
+  const game = (await env.DB.prepare("SELECT a, b FROM results WHERE ref = ? AND court = ?").bind(ref, code).first())
+    ?? (await env.DB.prepare("SELECT a, b FROM live WHERE court = ? AND ref = ?").bind(code, ref).first());
+  if (!game) return json({ error: "not_found" }, 404);
+  if (plainNames(game.a, game.b)) return json({ ok: true });
+  const bytes = (t) => new TextEncoder().encode(t);
+  const secret = await env.DB.prepare("SELECT value FROM secrets WHERE name = 'reports'").first("value");
+  const key = await crypto.subtle.importKey("raw", bytes(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const who = [...new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes(`${ref} ${address}`)))].slice(0, 12).map((x) => x.toString(16).padStart(2, "0")).join("");
+  await env.DB.prepare("INSERT INTO reports (ref, who, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").bind(ref, who, Date.now()).run();
+  const n = await env.DB.prepare("SELECT count(*) AS n FROM reports WHERE ref = ?").bind(ref).first("n");
+  if (n >= REPORTS_TO_HIDE) {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE results SET masked = 1 WHERE ref = ? AND masked = 0").bind(ref),
+      env.DB.prepare("UPDATE live SET masked = 1 WHERE court = ? AND ref = ? AND masked = 0").bind(code, ref),
+    ]);
+  }
+  return json({ ok: true });
+}
+
+// Only the phone that saved a game knows its id.
+async function own(env, ctx, request, code, action, id) {
+  const game = await env.DB.prepare("SELECT ref FROM results WHERE id = ? AND court = ?").bind(String(id), code).first();
+  if (!game) return json({ error: "not_found" }, 404);
+  const forget = env.DB.prepare("DELETE FROM reports WHERE ref = ?").bind(game.ref);
+  if (action === "hide") {
+    await env.DB.batch([env.DB.prepare("UPDATE results SET masked = 1 WHERE id = ?").bind(id), forget]);
+    return json({ ok: true });
+  }
+  await env.DB.batch([
+    env.DB.prepare("UPDATE court_stats SET matches = max(0, matches - 1) WHERE court = ? AND EXISTS (SELECT 1 FROM results WHERE id = ?)").bind(code, id),
+    env.DB.prepare("DELETE FROM results WHERE id = ?").bind(id),
+    forget,
+  ]);
+  ctx.waitUntil(caches.default.delete(new Request(new URL("/api/active", request.url))));
+  return json({ ok: true });
 }
 
 async function suggest(env, body, code) {
@@ -118,14 +160,17 @@ async function api(request, env, ctx) {
   if (pathname === "/api/live" && request.method === "GET") return live(env, ctx, request);
   // Only the number: .github/workflows/suggestions.yml opens an issue from it.
   if (pathname === "/api/waiting" && request.method === "GET")
-    return json({ waiting: await env.DB.prepare("SELECT count(*) AS n FROM suggestions").first("n") }, 200, "public, max-age=60");
-  const m = pathname === "/api/suggest" ? [null, null, "suggest"] : /^\/api\/court\/([2-9A-Z]{4})(?:\/(result|suggest|report|live|end))?$/.exec(pathname);
+    return json({ waiting: await env.DB.prepare(
+      "SELECT (SELECT count(*) FROM suggestions) + (SELECT count(DISTINCT p.ref) FROM reports p JOIN results r ON r.ref = p.ref) AS n",
+    ).first("n") }, 200, "public, max-age=60");
+  const m = pathname === "/api/suggest" ? [null, null, "suggest"] : /^\/api\/court\/([2-9A-Z]{4})(?:\/(result|suggest|report|live|end|hide|remove))?$/.exec(pathname);
   if (!m || (m[1] !== null && !COURTS.has(m[1]))) return json({ error: "not_found" }, 404);
   const [, code, action] = m;
   if (!action) return request.method === "GET" ? court(env, code) : json({ error: "method" }, 405);
   if (request.method !== "POST") return json({ error: "method" }, 405);
   if (request.headers.get("origin") !== origin) return json({ error: "origin" }, 403);
-  const { success } = await (action === "live" ? env.LIVE : env.WRITES).limit({ key: request.headers.get("cf-connecting-ip") ?? "local" });
+  const address = request.headers.get("cf-connecting-ip") ?? "local";
+  const { success } = await (action === "live" ? env.LIVE : env.WRITES).limit({ key: address });
   if (!success) return json({ error: "slow_down" }, 429);
   const text = await request.text();
   if (text.length > 1000) return json({ error: "size" }, 413);
@@ -138,12 +183,8 @@ async function api(request, env, ctx) {
     return json({ ok: true });
   }
   if (action === "result") return save(env, ctx, request, code, body);
-  if (action === "report") {
-    // One report is enough to take the names away; the score stays.
-    if (body?.ref) await env.DB.prepare("UPDATE live SET masked = 1 WHERE court = ? AND ref = ?").bind(code, String(body.ref)).run();
-    else await env.DB.prepare("UPDATE results SET masked = 1 WHERE id = ? AND court = ?").bind(String(body?.id), code).run();
-    return json({ ok: true });
-  }
+  if (action === "report") return report(env, code, body?.ref, address);
+  if (action === "hide" || action === "remove") return own(env, ctx, request, code, action, body?.id);
   return json({ error: "not_found" }, 404);
 }
 
@@ -159,6 +200,7 @@ export default {
   },
   async scheduled(_event, env) {
     await env.DB.prepare("DELETE FROM results WHERE at < ?").bind(Date.now() - KEEP_DAYS * DAY).run();
+    await env.DB.prepare("DELETE FROM reports WHERE at < ?").bind(Date.now() - KEEP_DAYS * DAY).run();
     await env.DB.prepare("DELETE FROM live WHERE at < ?").bind(Date.now() - DAY).run();
   },
 };
