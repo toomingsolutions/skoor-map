@@ -1,0 +1,19 @@
+// For running it on your own machine and for your own copy (docs/self-hosting.md). skoor.ee uses wrangler.skoor.jsonc.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "court-map",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "court-map", "database_id": "PUT-YOUR-DATABASE-ID-HERE" }],
+  "ratelimits": [{ "name": "WRITES", "namespace_id": "8841", "simple": { "limit": 12, "period": 60 } }],
+  "triggers": { "crons": ["17 2 * * *"] },
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
+}

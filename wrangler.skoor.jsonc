@@ -1,0 +1,20 @@
+// skoor.ee itself. Your own copy uses wrangler.jsonc.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "skoor-courts",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": false,
+  "routes": [{ "pattern": "skoor.ee", "custom_domain": true }],
+  "preview_urls": false,
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "skoor-courts", "database_id": "3531cdba-f0e9-4178-a4b4-aca3e2a82cb1" }],
+  "ratelimits": [{ "name": "WRITES", "namespace_id": "8841", "simple": { "limit": 12, "period": 60 } }],
+  "triggers": { "crons": ["17 2 * * *"] },
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
+}

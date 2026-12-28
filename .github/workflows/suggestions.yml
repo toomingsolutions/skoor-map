@@ -1,0 +1,29 @@
+name: Court suggestions
+
+# Once a day: if visitors' suggestions are waiting on skoor.ee, keep one open issue saying so. Only their number is read.
+on:
+  schedule:
+    - cron: "43 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  look:
+    if: github.repository == 'toomingsolutions/skoor-map'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: "Court suggestions are waiting on skoor.ee"
+    steps:
+      - run: |
+          set -euo pipefail
+          n="$(curl -fsS --retry 3 -m 20 https://skoor.ee/api/waiting | sed -nE 's/^\{"waiting":([0-9]+)\}$/\1/p')"
+          [ -n "$n" ] || { echo "::error::skoor.ee gave no number"; exit 1; }
+          echo "$n waiting"
+          [ "$n" -gt 0 ] || exit 0
+          open="$(gh issue list --state open --limit 200 --json title --jq "[.[] | select(.title == \"$TITLE\")] | length")"
+          [ "$open" -gt 0 ] || gh issue create --title "$TITLE" --body "$n waiting. How to handle them: docs/operating.md."

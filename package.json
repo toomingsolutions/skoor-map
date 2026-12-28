@@ -1,0 +1,24 @@
+{
+  "name": "skoor-map",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test 'tests/*.test.mjs'",
+    "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --port 8840",
+    "deploy": "npm test && npm run build && wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "deploy:skoor": "npm test && npm run build && wrangler d1 migrations apply DB --remote -c wrangler.skoor.jsonc && wrangler deploy -c wrangler.skoor.jsonc"
+  },
+  "dependencies": {
+    "maplibre-gl": "^6.23.1",
+    "qrcode-generator": "^2.0.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "wrangler": "^4.177.0"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=22"
+  }
+}
