@@ -157,7 +157,7 @@ function nav(e) { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(e.c
 function go(path) { if (path !== location.pathname) history.pushState(null, "", path); route(); }
 async function post(code, action, body) {
   const r = await fetch(code ? `/api/court/${code}/${action}` : `/api/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  if (!r.ok) throw Object.assign(new Error("save"), { code: (await r.json().catch(() => ({}))).error });
+  if (!r.ok) throw Object.assign(new Error("save"), { status: r.status, code: (await r.json().catch(() => ({}))).error });
   return r.json();
 }
 // Games saved on this phone, public name (ref) to secret (id): the secret lets it hide or delete them.
@@ -386,13 +386,21 @@ function scorePage(c, g) {
     } }, h("span", { class: "dot" }), h("span", {}, t(g.live ? "liveOn" : "liveShow"))),
     h("div", { class: "foot" }, h("button", { onclick: () => { if (confirm(t("quitAsk"))) { if (g.live) { g.live = false; endLive(c, g).catch(() => {}); } mem.set(gameKey(c[0]), null); leave(); } } }, t("quit")), h("button", { class: "done", onclick: () => endPage(c, g, leave) }, t("finish")))].filter(Boolean));
 }
+// No network, or the server is having a bad moment: try again for about a minute. The game's id keeps it from counting twice.
+async function patiently(work, say) {
+  for (const wait of [3, 7, 15, 30, 0]) {
+    try { return await work(); } catch (e) { if (!wait || (e.status && e.status < 500)) throw e; }
+    say();
+    await new Promise((ok) => setTimeout(ok, wait * 1000));
+  }
+}
 function endPage(c, g, leave) {
   const a = h("input", { id: "na", maxlength: 20, value: g.a }), b = h("input", { id: "nb", maxlength: 20, value: g.b });
   const save = h("button", { class: "main", onclick: async () => {
     g.a = a.value.trim(); g.b = b.value.trim(); mem.set(gameKey(c[0]), JSON.stringify(g)); save.disabled = true; again = null;
     try {
       await inFlight;
-      const { ref } = await post(c[0], "result", g);
+      const { ref } = await patiently(() => post(c[0], "result", g), () => toast(t("retrying")));
       if (ref) setOwn(ref, g.id);
       justSaved.set(c[0], Date.now());
       g.live = false;

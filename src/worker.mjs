@@ -2,6 +2,7 @@ import codes from "../data/live-codes.json";
 import noLive from "../data/no-live.json";
 import { plainNames } from "./names.mjs";
 import { SPORT_KEYS } from "./sports.mjs";
+import { orLastGood } from "./stale.mjs";
 import { checkSuggestion, cleanText } from "./suggest.mjs";
 
 const COURTS = new Set(codes);
@@ -37,9 +38,12 @@ async function active(env, ctx, request) {
   const key = new Request(new URL("/api/active", request.url));
   const hit = await caches.default.match(key);
   if (hit) return hit;
-  const { results } = await env.DB.prepare("SELECT court, matches, sign, hidden FROM court_stats").all();
-  const res = json(results.map((r) => [r.court, r.matches, r.sign, r.hidden]), 200, "public, max-age=60");
-  ctx.waitUntil(caches.default.put(key, res.clone()));
+  const { body, stale } = await orLastGood(caches.default, request.url, (p) => ctx.waitUntil(p), async () => {
+    const { results } = await env.DB.prepare("SELECT court, matches, sign, hidden FROM court_stats").all();
+    return results.map((r) => [r.court, r.matches, r.sign, r.hidden]);
+  });
+  const res = json(body, 200, stale ? "no-store" : "public, max-age=60");
+  if (!stale) ctx.waitUntil(caches.default.put(key, res.clone()));
   return res;
 }
 
@@ -50,13 +54,16 @@ async function now(env, ctx, request) {
   const key = new Request(new URL("/api/now", request.url));
   const hit = await caches.default.match(key);
   if (hit) return hit;
+  const { body, stale } = await orLastGood(caches.default, request.url, (p) => ctx.waitUntil(p), async () => {
   const [{ results }, played] = await env.DB.batch([
     env.DB.prepare("SELECT court, ref, sport, a, b, sa, sb, masked FROM live WHERE at > ? ORDER BY at DESC LIMIT 200").bind(Date.now() - LIVE_FOR),
     env.DB.prepare("SELECT n FROM counters WHERE name = 'played'"),
   ]);
   const live = results.map(({ masked, ...g }) => (masked === 1 ? { ...g, a: null, b: null } : g));
-  const res = json({ live, played: played.results[0].n }, 200, "public, max-age=4");
-  ctx.waitUntil(caches.default.put(key, res.clone()));
+  return { live, played: played.results[0].n };
+  }, (old) => ({ ...old, live: [] })); // an old score is worse than none
+  const res = json(body, 200, stale ? "no-store" : "public, max-age=4");
+  if (!stale) ctx.waitUntil(caches.default.put(key, res.clone()));
   return res;
 }
 
@@ -75,16 +82,19 @@ async function showLive(env, code, body) {
   return json({ ok: true });
 }
 
-async function court(env, code) {
+async function court(env, ctx, request, code) {
+  const { body } = await orLastGood(caches.default, request.url, (p) => ctx.waitUntil(p), async () => {
   const { results } = await env.DB.prepare(
     "SELECT ref, sport, a, b, sa, sb, at, masked FROM results WHERE court = ? ORDER BY at DESC LIMIT 20",
   ).bind(code).all();
-  return json({
+  return {
     results: results.map((r) => ({
       ref: r.ref, sport: r.sport, sa: r.sa, sb: r.sb, day: dayOf(r.at),
       a: r.masked === 1 ? null : r.a, b: r.masked === 1 ? null : r.b,
     })),
+  };
   });
+  return json(body);
 }
 
 async function save(env, ctx, request, code, body) {
@@ -172,7 +182,7 @@ async function api(request, env, ctx) {
   const m = pathname === "/api/suggest" ? [null, null, "suggest"] : /^\/api\/court\/([2-9A-Z]{4})(?:\/(result|suggest|report|live|end|hide|remove))?$/.exec(pathname);
   if (!m || (m[1] !== null && !COURTS.has(m[1]))) return json({ error: "not_found" }, 404);
   const [, code, action] = m;
-  if (!action) return request.method === "GET" ? court(env, code) : json({ error: "method" }, 405);
+  if (!action) return request.method === "GET" ? court(env, ctx, request, code) : json({ error: "method" }, 405);
   if (request.method !== "POST") return json({ error: "method" }, 405);
   if (request.headers.get("origin") !== origin) return json({ error: "origin" }, 403);
   const address = request.headers.get("cf-connecting-ip") ?? "local";
