@@ -10,6 +10,7 @@ import et from "../src/i18n/et.mjs";
 import { HALL, SCHOOL, flagsOf, withRegister } from "../src/flags.mjs";
 import { plainNames } from "../src/names.mjs";
 import { pace } from "../src/pace.mjs";
+import { orLastGood } from "../src/stale.mjs";
 import { SITE } from "../src/site.mjs";
 import { SPORT_KEYS } from "../src/sports.mjs";
 
@@ -91,4 +92,11 @@ test("an open page asks rarely, and a forgotten one not at all", () => {
   assert.equal(pace({ ...quiet, page: "court", liveHere: true, liveAnywhere: true, idleMinutes: 45 }), 10);
   assert.equal(pace({ ...quiet, page: "map", idleMinutes: 11 }), null);
   assert.equal(pace({ ...quiet, page: "busy", liveHere: true }), null);
+});
+test("when the database fails, the last good answer is given; without one the error stays", async () => {
+  const kept = new Map(), store = { put: async (k, v) => { kept.set(k.url, v); }, match: async (k) => kept.get(k.url)?.clone() };
+  const wait = (p) => p, fail = () => { throw new Error("D1"); }, url = "https://x.ee/api/now";
+  await assert.rejects(orLastGood(store, url, wait, fail));
+  assert.deepEqual(await orLastGood(store, url, wait, async () => ({ n: 1 })), { body: { n: 1 }, stale: false });
+  assert.deepEqual(await orLastGood(store, url, wait, fail, (x) => ({ ...x, live: [] })), { body: { n: 1, live: [] }, stale: true });
 });

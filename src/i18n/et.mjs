@@ -103,6 +103,7 @@ export default {
   allSports: "Vali kõik alad, mida siin mängitakse",
   hallName: "Saali nimi, näiteks „Paide Gümnaasiumi võimla“",
   needName: "Palun kirjuta saali nimi.",
+  retrying: "Ühendus ei tööta, proovin uuesti…",
   source: "Lähtekood ja kaasalöömine",
   // [pealkiri / heading, tekst / text]
   about: [

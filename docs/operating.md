@@ -1,6 +1,8 @@
 # Running skoor.ee
 
 `npm run deploy:skoor` (needs access to the Cloudflare account) tests, builds, migrates and deploys. Nothing deploys by itself.
+Twice a database migration was followed by three minutes in which D1 refused everything ("D1 DB is overloaded"), so migrate when nobody plays;
+the deploy ends only once the site has answered well for a minute.
 In the commands below `D1` stands for `npx wrangler d1 execute skoor-courts -c wrangler.skoor.jsonc --remote --command`.
 
 ## Suggestions from visitors

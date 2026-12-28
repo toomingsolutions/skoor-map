@@ -102,6 +102,7 @@ export default {
   allSports: "Choose every sport played here",
   hallName: "Name of the hall, such as “Paide Gümnaasiumi võimla”",
   needName: "Please write the hall's name.",
+  retrying: "No connection, trying again…",
   source: "Source code and contributing",
   // [pealkiri / heading, tekst / text]
   about: [
