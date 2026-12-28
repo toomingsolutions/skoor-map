@@ -119,7 +119,7 @@ export default {
     ],
     [
       "What do we store?",
-      "The court, sport, names, score and time. Others only see the date. Results are deleted after 90 days. Your location never reaches us: it only moves the map on your phone. Your IP address is used briefly to limit spam and is not stored with the result.",
+      "The court, sport, names, score and time. Others only see the date. Results are deleted after 90 days, and from backups up to 14 days later. Your location never reaches us: it only moves the map on your phone. Your IP address is used briefly to limit spam and is not stored with the result.",
     ],
     [
       "Wrong or missing court?",

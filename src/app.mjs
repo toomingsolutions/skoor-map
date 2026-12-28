@@ -4,6 +4,7 @@ import en from "./i18n/en.mjs";
 import et from "./i18n/et.mjs";
 import { HALL, SCHOOL, flagsOf, withRegister } from "./flags.mjs";
 import { plainNames } from "./names.mjs";
+import { pace } from "./pace.mjs";
 import { SITE } from "./site.mjs";
 import { SPORTS } from "./sports.mjs";
 import { addPoint, level } from "./game.mjs";
@@ -32,12 +33,14 @@ let hasRegister = false, courts = [], byCode = new Map(), activity = new Map(), 
 const title = (c) => c[4] || `${c[3].slice(0, 2).map(sportName).join(" / ")}, ${c[5]}`;
 
 // ---------- live games (only those whose players switched it on)
-let liveGames = [];
+let liveGames = [], playedSeen = null;
 async function pollLive() {
   try {
-    const x = await fetch("/api/live", { cache: "no-store" });
+    const x = await fetch("/api/now", { cache: "no-store" });
     if (!x.ok) return;
-    const next = await x.json();
+    const { live: next, played } = await x.json();
+    if (playedSeen !== null && played !== playedSeen) pollActive();
+    playedSeen = played;
     const changed = JSON.stringify(next) !== JSON.stringify(liveGames);
     liveGames = next;
     if (!changed) return;
@@ -62,12 +65,18 @@ async function pollActive() {
   } catch { /* offline: try again later */ }
 }
 const liveGeo = () => ({ type: "FeatureCollection", features: [...new Set(liveGames.map((g) => g.court))].map((k) => byCode.get(k)).filter(Boolean).map((c) => ({ type: "Feature", geometry: { type: "Point", coordinates: [c[2], c[1]] }, properties: { code: c[0] } })) });
-// Often on a court's page, slowly on the map, never while keeping score or out of sight.
-let rounds = 0;
-(function loop() {
-  const p = location.pathname, busy = document.hidden || /\/(m|silt)$/.test(p) || !courts.length;
-  (busy ? Promise.resolve() : Promise.all([pollLive(), ++rounds % (p.startsWith("/v/") ? 6 : 2) ? null : pollActive()])).then(() => setTimeout(loop, p.startsWith("/v/") ? 5000 : 15000));
-})();
+let touched = Date.now(), asked = 0, asking = false;
+const pageKind = () => (document.hidden || !courts.length || /\/(m|silt)$/.test(location.pathname) ? "busy" : location.pathname.startsWith("/v/") ? "court" : "map");
+async function maybeAsk() {
+  if (asking) return;
+  const page = pageKind(), code = location.pathname.slice(3, 7).toUpperCase();
+  const wait = pace({ page, liveHere: liveGames.some((g) => g.court === code), liveAnywhere: liveGames.length > 0, idleMinutes: (Date.now() - touched) / 60_000 });
+  if (wait === null || Date.now() - asked < wait * 1000) return;
+  await askNow();
+}
+async function askNow() { asking = true; asked = Date.now(); await pollLive(); asking = false; }
+setInterval(maybeAsk, 1000);
+for (const e of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(e, () => { touched = Date.now(); }, { passive: true, capture: true });
 
 // ---------- map
 const geo = () => ({
@@ -208,7 +217,7 @@ async function courtPage(c) {
     h("div", { class: "row", style: "justify-content:space-between;margin-top:12px" }, h("button", { class: "link", onclick: () => wrongPage(c) }, t("wrong")), h("button", { class: "link", onclick: () => go(`/v/${c[0]}/silt`) }, `${t("qr")} ${c[0]}`)),
   );
   drawNow();
-  pollLive();
+  if (Date.now() - asked > 5000) askNow();
   const wide = innerWidth >= 760;
   map?.easeTo({ center: [c[2], c[1]], zoom: Math.max(map.getZoom(), 15), padding: wide ? { left: 420, top: 0, right: 0, bottom: 0 } : { bottom: innerHeight * 0.5, top: 90, left: 0, right: 0 } });
   const ownAction = async (r, action, ask, said) => {
@@ -341,7 +350,7 @@ async function sendLive(c, g) {
 }
 let beat;
 const awake = async () => { try { lock = await navigator.wakeLock?.request("screen"); } catch { /* not allowed: fine */ } };
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !/\/(m|silt)$/.test(location.pathname)) { pollLive(); pollActive(); } if (!document.hidden && /\/m$/.test(location.pathname)) awake(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !/\/(m|silt)$/.test(location.pathname)) { touched = Date.now(); if (touched - asked > 5000) askNow(); } if (!document.hidden && /\/m$/.test(location.pathname)) awake(); });
 
 function playPage(c) {
   const g = loadGame(c[0]);
