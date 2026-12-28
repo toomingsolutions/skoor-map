@@ -94,6 +94,14 @@ export default {
   liveNow: "Playing now",
   liveCount: (n) => n === 1 ? "1 game on now" : `${n} games on now`,
   liveFail: "The game could not be shown live. The score is safe on this phone.",
+  halls: "Halls",
+  access: "Indoor hall: access by agreement with its keeper.",
+  typeOut: "Outdoor court",
+  typeHall: "Gym or hall",
+  type: "What kind of place is it?",
+  allSports: "Choose every sport played here",
+  hallName: "Name of the hall, such as “Paide Gümnaasiumi võimla”",
+  needName: "Please write the hall's name.",
   source: "Source code and contributing",
   // [pealkiri / heading, tekst / text]
   about: [
@@ -103,7 +111,7 @@ export default {
     ],
     [
       "Live games",
-      "Others see a game live only if its players switch that on. Otherwise the result shows once it is saved.",
+      "Others see a game live only if its players switch that on. Otherwise the result shows once it is saved. Games at schools are never shown live.",
     ],
     [
       "Court level",
@@ -123,7 +131,7 @@ export default {
     ],
     [
       "Map",
-      "Court data: © OpenStreetMap contributors, ODbL licence. The map picture comes from OpenFreeMap, whose server sees your IP address when the map loads.",
+      "Court data: © OpenStreetMap contributors, ODbL licence. Halls and some courts and names: open data of the Estonian Sports Register, CC BY 4.0, changed and combined by us. The map picture comes from OpenFreeMap, whose server sees your IP address when the map loads.",
     ],
     [
       "Who makes it?",

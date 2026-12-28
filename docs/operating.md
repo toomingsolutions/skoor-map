@@ -22,6 +22,12 @@ The same daily issue counts these. Two reports from different addresses hide a g
     D1 "UPDATE results SET masked = 2 WHERE ref = '...'"     # a prank: show them, and reports no longer hide them
     D1 "DELETE FROM reports WHERE ref = '...'"               # handled
 
+## The sports register
+
+`node scripts/register.mjs` downloads the register's open data and makes `public/register.json`: halls, missing outdoor courts and names.
+It is not committed, but `npm run deploy:skoor` refuses to go without it. Commit `data/codes.json` when it reports new codes.
+**To take the register's data off the site:** delete `public/register.json`, remove `--with-register` from `deploy:skoor`, deploy.
+
 ## By hand
 
     D1 "INSERT INTO court_stats (court, sign) VALUES ('5YTG', 1) ON CONFLICT (court) DO UPDATE SET sign = 1"       # a sign is up

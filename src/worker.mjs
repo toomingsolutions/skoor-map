@@ -1,9 +1,11 @@
 import codes from "../data/live-codes.json";
+import noLive from "../data/no-live.json";
 import { plainNames } from "./names.mjs";
 import { SPORT_KEYS } from "./sports.mjs";
 import { checkSuggestion, cleanText } from "./suggest.mjs";
 
 const COURTS = new Set(codes);
+const NO_LIVE = new Set(noLive); // schools: a live game shows when children are there
 const DAY = 86_400_000;
 const KEEP_DAYS = 90;
 const PER_COURT_PER_DAY = 200;
@@ -56,6 +58,7 @@ async function live(env, ctx, request) {
 }
 
 async function showLive(env, code, body) {
+  if (NO_LIVE.has(code)) return json({ error: "school" }, 403);
   const { error, value: v } = checkResult(body);
   if (error) return json({ error }, 400);
   const now = Date.now();
@@ -149,8 +152,8 @@ async function suggest(env, body, code) {
   const { error, value: v } = checkSuggestion(body, code);
   if (error) return json({ error }, 400);
   if ((await env.DB.prepare("SELECT count(*) AS n FROM suggestions").first("n")) >= MAX_WAITING) return json({ error: "busy" }, 429);
-  await env.DB.prepare("INSERT INTO suggestions (id, court, kind, lat, lon, sports, name, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING")
-    .bind(v.id, v.court, v.kind, v.lat, v.lon, v.sports, v.name, v.note, Date.now()).run();
+  await env.DB.prepare("INSERT INTO suggestions (id, court, kind, lat, lon, sports, name, note, hall, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING")
+    .bind(v.id, v.court, v.kind, v.lat, v.lon, v.sports, v.name, v.note, v.hall, Date.now()).run();
   return json({ ok: true }, 201);
 }
 

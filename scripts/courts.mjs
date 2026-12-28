@@ -44,20 +44,20 @@ export function convert(pitches, places, codes) {
   return rows.sort((a, b) => (a[0] < b[0] ? -1 : 1));
 }
 
-// Accepted suggestions: { add: [{ id, lat, lon, sports, name, place }], change: { CODE: { lat, lon, sports, name, place, remove } } }
+// Accepted suggestions: { add: [{ id, lat, lon, sports, name, place, hall }], change: { CODE: { lat, lon, sports, name, place, remove } } }
 export function applyEdits(rows, edits, codes) {
   const byCode = new Map(rows.map((r) => [r[0], [...r]]));
   const taken = new Set(Object.values(codes));
   for (const e of edits.add) {
     const id = `u${e.id}`;
     if (!codes[id]) { codes[id] = codeFor(id, taken); taken.add(codes[id]); }
-    byCode.set(codes[id], [codes[id], e.lat, e.lon, e.sports, e.name ?? "", e.place]);
+    byCode.set(codes[id], [codes[id], e.lat, e.lon, e.sports, e.name ?? "", e.place, ...(e.hall ? [1] : [])]);
   }
   for (const [code, e] of Object.entries(edits.change)) {
     const c = byCode.get(code);
     if (!c) continue;
     if (e.remove) { byCode.delete(code); continue; }
-    byCode.set(code, [code, e.lat ?? c[1], e.lon ?? c[2], e.sports ?? c[3], e.name ?? c[4], e.place ?? c[5]]);
+    byCode.set(code, [code, e.lat ?? c[1], e.lon ?? c[2], e.sports ?? c[3], e.name ?? c[4], e.place ?? c[5], ...c.slice(6)]);
   }
   return [...byCode.values()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
 }
