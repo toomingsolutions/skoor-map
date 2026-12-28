@@ -33,7 +33,7 @@ const title = (c) => c[4] || `${c[3].slice(0, 2).map(sportName).join(" / ")}, ${
 let liveGames = [];
 async function pollLive() {
   try {
-    const x = await fetch("/api/live");
+    const x = await fetch("/api/live", { cache: "no-store" });
     if (!x.ok) return;
     const next = await x.json();
     const changed = JSON.stringify(next) !== JSON.stringify(liveGames);
@@ -44,11 +44,26 @@ async function pollLive() {
     dispatchEvent(new Event("live"));
   } catch { /* offline: try again later */ }
 }
+const fetchActive = () => fetch("/api/active", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject(new Error("active"))));
+const setActivity = (rows) => { activity = new Map(rows.map(([code, matches, sign, hidden]) => [code, { matches, sign, hidden }])); };
+// An open map learns of newly played courts by itself.
+async function pollActive() {
+  try {
+    const before = JSON.stringify([...activity]);
+    const rows = await fetchActive();
+    // A game saved on this phone a moment ago may be missing from an answer that is up to a minute old.
+    const mine = new Map(activity);
+    setActivity(rows);
+    for (const [code, a] of mine) if ((activity.get(code)?.matches ?? 0) < a.matches) activity.set(code, a);
+    if (JSON.stringify([...activity]) !== before) { refresh(); drawTally(); }
+  } catch { /* offline: try again later */ }
+}
 const liveGeo = () => ({ type: "FeatureCollection", features: [...new Set(liveGames.map((g) => g.court))].map((k) => byCode.get(k)).filter(Boolean).map((c) => ({ type: "Feature", geometry: { type: "Point", coordinates: [c[2], c[1]] }, properties: { code: c[0] } })) });
 // Often on a court's page, slowly on the map, never while keeping score or out of sight.
+let rounds = 0;
 (function loop() {
   const p = location.pathname, busy = document.hidden || /\/(m|silt)$/.test(p) || !courts.length;
-  (busy ? Promise.resolve() : pollLive()).then(() => setTimeout(loop, p.startsWith("/v/") ? 5000 : 15000));
+  (busy ? Promise.resolve() : Promise.all([pollLive(), ++rounds % (p.startsWith("/v/") ? 6 : 2) ? null : pollActive()])).then(() => setTimeout(loop, p.startsWith("/v/") ? 5000 : 15000));
 })();
 
 // ---------- map
@@ -114,11 +129,13 @@ function drawTop() {
       h("button", { onclick: () => { lang = lang === "et" ? "en" : "et"; mem.set("lang", lang); drawTop(); if (map?.isStyleLoaded()) labels(); route(); } }, lang === "et" ? "EN" : "ET"),
       h("button", { class: "near", onclick: near }, t("near"))),
     h("div", { class: "chips" }, chip(-1, t("all")), SPORTS.map((_, i) => i).filter((i) => counts[i] > 5 && SPORTS[i][0] !== "other").sort((a, b) => counts[b] - counts[a]).map((i) => chip(i, sportName(i)))),
-    h("div", { class: "under" }, h("div", { class: "tally", id: "livetally", hidden: true }), h("div", { class: "tally" }, `🏆 ${t("lit")([...activity.values()].filter((a) => a.matches).length, courts.length)}${myCourts().length ? ` · ${t("mine")(myCourts().length)}` : ""}`), h("button", { class: "tally add", onclick: () => go("/lisa") }, t("add"))),
+    h("div", { class: "under" }, h("div", { class: "tally", id: "livetally", hidden: true }), h("div", { class: "tally", id: "playedtally" }, playedText()), h("button", { class: "tally add", onclick: () => go("/lisa") }, t("add"))),
   );
   drawTally();
 }
+const playedText = () => `🏆 ${t("lit")([...activity.values()].filter((a) => a.matches).length, courts.length)}${myCourts().length ? ` · ${t("mine")(myCourts().length)}` : ""}`;
 function drawTally() {
+  if ($("playedtally")) $("playedtally").textContent = playedText();
   const e = $("livetally");
   if (e) { e.hidden = !liveGames.length; e.replaceChildren(h("span", { class: "dot" }), ` ${t("liveCount")(liveGames.length)}`); }
 }
@@ -286,7 +303,7 @@ async function sendLive(c, g) {
 }
 let beat;
 const awake = async () => { try { lock = await navigator.wakeLock?.request("screen"); } catch { /* not allowed: fine */ } };
-document.addEventListener("visibilitychange", () => { if (!document.hidden && /\/m$/.test(location.pathname)) awake(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !/\/(m|silt)$/.test(location.pathname)) { pollLive(); pollActive(); } if (!document.hidden && /\/m$/.test(location.pathname)) awake(); });
 
 function playPage(c) {
   const g = loadGame(c[0]);
@@ -343,7 +360,7 @@ function infoPage() {
 }
 
 addEventListener("popstate", route);
-const [list, act] = await Promise.all([fetch("/courts.json").then((r) => r.json()), fetch("/api/active").then((r) => (r.ok ? r.json() : [])).catch(() => [])]);
+const [list, act] = await Promise.all([fetch("/courts.json").then((r) => r.json()), fetchActive().catch(() => [])]);
 courts = list.courts; byCode = new Map(courts.map((c) => [c[0], c]));
-activity = new Map(act.map(([code, matches, sign, hidden]) => [code, { matches, sign, hidden }]));
+setActivity(act);
 drawTop(); startMap(); route();

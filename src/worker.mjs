@@ -80,7 +80,7 @@ async function court(env, code) {
   });
 }
 
-async function save(env, code, body) {
+async function save(env, ctx, request, code, body) {
   const { error, value: v } = checkResult(body);
   if (error) return json({ error }, 400);
   const now = Date.now();
@@ -97,6 +97,8 @@ async function save(env, code, body) {
   if (r.meta.changes) {
     await env.DB.prepare("INSERT INTO court_stats (court, matches) VALUES (?, 1) ON CONFLICT (court) DO UPDATE SET matches = matches + 1")
       .bind(code).run();
+    // Whoever looks at the map next sees it (at this location of Cloudflare; elsewhere within the cache's minute).
+    ctx.waitUntil(Promise.all(["/api/active", "/api/live"].map((p) => caches.default.delete(new Request(new URL(p, request.url))))));
   }
   return json({ ok: true }, 201);
 }
@@ -135,7 +137,7 @@ async function api(request, env, ctx) {
     await env.DB.prepare("DELETE FROM live WHERE id = ? AND court = ?").bind(String(body?.id), code).run();
     return json({ ok: true });
   }
-  if (action === "result") return save(env, code, body);
+  if (action === "result") return save(env, ctx, request, code, body);
   if (action === "report") {
     // One report is enough to take the names away; the score stays.
     if (body?.ref) await env.DB.prepare("UPDATE live SET masked = 1 WHERE court = ? AND ref = ?").bind(code, String(body.ref)).run();
