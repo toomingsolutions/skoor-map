@@ -62,6 +62,10 @@ input,select,textarea{width:100%;min-height:50px;border:1.5px solid #aebbb4;bord
 .sign{text-align:center}
 .sign svg{width:min(70vw,340px);height:auto;margin:14px auto;display:block}
 .sign .addr{font-size:27px;font-weight:800;letter-spacing:-.01em}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#e11d2e}
+.livebox{border:2px solid #e11d2e;border-radius:14px;padding:11px 14px;margin:8px 0}.livebox .line{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;font-weight:600;overflow-wrap:anywhere}.livebox .line>:last-child{text-align:right}.livebox b{font-size:32px;font-variant-numeric:tabular-nums}.livebox button{color:var(--soft);text-decoration:underline;min-height:36px;padding:0}
+#golive{position:absolute;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);min-height:44px;padding:0 16px;border-radius:22px;background:#0005;color:#fff;font-weight:700;display:flex;align-items:center;gap:8px;white-space:nowrap}#golive .dot{background:#fff8}#golive[aria-pressed=true]{background:#fff;color:#a30f1d}#golive[aria-pressed=true] .dot{background:#e11d2e}
+.check{display:flex;gap:10px;align-items:center;min-height:44px}.check input{width:24px;min-height:24px;height:24px;flex:none;accent-color:var(--go)}
 #toast{position:fixed;z-index:9;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:13px;max-width:88vw;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.on{opacity:1}
 .maplibregl-ctrl-attrib{font-size:11px}

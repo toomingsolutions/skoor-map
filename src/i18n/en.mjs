@@ -76,12 +76,24 @@ export default {
   court: "court",
   resume: "Match in progress",
   minus: "minus one",
+  liveShow: "Show live",
+  liveOn: "Live",
+  liveHint: "The score and the court are on the map for everyone while the game lasts. Better left off when children play.",
+  liveAsk: "Show the game live? Everyone will see on the map that people are playing here now.",
+  liveOff: "The game is no longer live",
+  liveNow: "Playing now",
+  liveCount: (n) => n === 1 ? "1 game on now" : `${n} games on now`,
+  liveFail: "The game could not be shown live. The score is safe on this phone.",
   source: "Source code and contributing",
   // [pealkiri / heading, tekst / text]
   about: [
     [
       "What is this?",
       "{name} is a map of Estonia's sports courts. Find a court, play, keep score on your phone and leave the result on the court's page. Free, no account, no ads.",
+    ],
+    [
+      "Live games",
+      "Others see a game live only if its players switch that on. Otherwise the result shows once it is saved.",
     ],
     [
       "Court level",

@@ -77,12 +77,24 @@ export default {
   court: "väljak",
   resume: "Mäng on pooleli",
   minus: "miinus üks",
+  liveShow: "Näita otse",
+  liveOn: "Otse",
+  liveHint: "Skoor ja väljak on kaardil kõigile näha, kuni mäng kestab. Laste mängu puhul jäta parem välja.",
+  liveAsk: "Kas näitame mängu otse? Kõik näevad kaardil, et siin praegu mängitakse.",
+  liveOff: "Mängu ei näidata enam otse",
+  liveNow: "Praegu käib",
+  liveCount: (n) => n === 1 ? "1 mäng käib" : `${n} mängu käib`,
+  liveFail: "Mängu ei saanud otse näidata. Skoor on telefonis alles.",
   source: "Lähtekood ja kaasalöömine",
   // [pealkiri / heading, tekst / text]
   about: [
     [
       "Mis see on?",
       "{name} on Eesti spordiväljakute kaart. Leia väljak, mängi, loe punkte telefonis ja jäta tulemus väljaku lehele. Tasuta, ilma konto ja reklaamita.",
+    ],
+    [
+      "Otsemäng",
+      "Mäng on teistele otse näha ainult siis, kui mängijad selle ise sisse lülitavad. Muidu näeb tulemust alles pärast salvestamist.",
     ],
     [
       "Väljaku tase",
