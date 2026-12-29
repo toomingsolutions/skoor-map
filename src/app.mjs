@@ -128,7 +128,7 @@ function wholeMap() {
   map?.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
   map?.fitBounds([[SITE.area.west, SITE.area.south], [SITE.area.east, SITE.area.north]], WHOLE);
 }
-const drawWhole = () => { const e = $("whole"); if (e) e.hidden = !map || map.getZoom() < 8.5; };
+const drawWhole = () => { const e = $("whole"); if (e) e.hidden = mapGone; };
 // The courts are ours and are drawn at once. The streets under them come from OpenFreeMap: they are added when they arrive, and asked for again when they do not.
 const STREETS = "https://tiles.openfreemap.org", OURS = ["courts", "live"], FONTS = `${STREETS}/fonts/{fontstack}/{range}.pbf`;
 const PLAIN = { version: 8, glyphs: FONTS, sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#e8eeea" } }] };
@@ -165,7 +165,6 @@ function startMap() {
   } catch { mapGone = true; return; }
   map.on("webglcontextlost", graphicsLost);
   map.touchZoomRotate.disableRotation();
-  map.on("zoomend", drawWhole);
   map.on("load", () => {
     map.addSource("courts", { type: "geojson", data: geo(), cluster: true, clusterRadius: 48, clusterMaxZoom: 13, clusterProperties: { lit: ["+", ["get", "lit"]] } });
     map.addLayer({ id: "clusters", type: "circle", source: "courts", filter: ["has", "point_count"], paint: { "circle-color": "#1a4d35", "circle-opacity": 0.92, "circle-radius": ["step", ["get", "point_count"], 17, 20, 21, 100, 27, 400, 33], "circle-stroke-width": 4, "circle-stroke-color": ["case", [">", ["get", "lit"], 0], "#f2a21f", "#ffffffaa"] } });
@@ -245,7 +244,7 @@ function searchPage() {
     const at = map?.getCenter(), found = find(index, searched, { from: at && [at.lat, at.lng], favourite: (c) => favs.has(c[0]) }).filter(seen);
     if (searched.trim()) return box.replaceChildren(found.length ? h("ul", { class: "hits" }, found.map(row)) : h("p", { class: "soft" }, t("searchNone")));
     const of = (codes) => codes.map((x) => byCode.get(aliases[x] ?? x)).filter((c) => c && seen(c));
-    const mine = of(myCourts().reverse()).filter((c) => !favs.has(c[0])).slice(0, 8);
+    const mine = of(playedHere().reverse()).filter((c) => !favs.has(c[0])).slice(0, 8);
     box.replaceChildren(...[list(t("favs"), of([...favs])), list(t("playedHere"), mine), !favs.size && h("p", { class: "soft" }, t("favHint"))].flat().filter(Boolean));
   };
   input.addEventListener("input", draw);
@@ -264,11 +263,11 @@ function drawTop() {
       h("button", { class: "find", "aria-label": t("search"), title: t("search"), onclick: () => go("/otsi") }, searchIcon()),
       h("button", { class: "near", onclick: near }, t("near"))),
     h("div", { class: "chips" }, chip(-1, t("all")), favs.size > 0 && chip(-3, `★ ${t("favs")}`), courts.some((c) => flagsOf(c) & HALL) && chip(-2, t("halls")), SPORTS.map((_, i) => i).filter((i) => counts[i] > 5 && SPORTS[i][0] !== "other").sort((a, b) => counts[b] - counts[a]).map((i) => chip(i, sportName(i)))),
-    h("div", { class: "under" }, h("button", { class: "tally whole", id: "whole", hidden: true, onclick: wholeMap }, `⤢ ${t("wholeMap")}`), h("div", { class: "tally", id: "livetally", hidden: true }), h("button", { class: "tally", id: "playedtally", onclick: () => go("/edetabel") }, playedText()), h("button", { class: "tally add", onclick: () => go("/lisa") }, t("add"))),
+    h("div", { class: "under" }, h("div", { class: "tally", id: "livetally", hidden: true }), h("button", { class: "tally", id: "playedtally", onclick: () => go("/edetabel") }, playedText()), h("button", { class: "tally add", onclick: () => go("/lisa") }, t("add")), h("button", { class: "tally whole", id: "whole", onclick: wholeMap }, `⤢ ${t("wholeMap")}`)),
   );
   drawTally();
 }
-const playedText = () => `🏆 ${t("lit")([...activity.values()].filter((a) => a.matches).length, courts.length)}${myCourts().length ? ` · ${t("mine")(myCourts().length)}` : ""} ›`;
+const playedText = () => `🏆 ${t("lit")([...activity.values()].filter((a) => a.matches).length, courts.length)}${playedHere().length ? ` · ${t("mine")(playedHere().length)}` : ""} ›`;
 function drawTally() {
   drawWhole();
   if ($("playedtally")) $("playedtally").textContent = playedText();
@@ -285,6 +284,8 @@ async function post(code, action, body) {
   return r.json();
 }
 // Games saved on this phone, public name (ref) to secret (id): the secret lets it hide or delete them.
+// Where this phone has a game in the table: a court whose last game was deleted does not count.
+const playedHere = () => [...new Set(myCourts().map((x) => aliases[x] ?? x))].filter((x) => activity.get(x)?.matches);
 function ownGames() { try { const g = JSON.parse(mem.get("own")); return g && typeof g === "object" ? g : {}; } catch { return {}; } }
 function setOwn(ref, id) { const g = ownGames(); delete g[ref]; if (id) g[ref] = id; mem.set("own", JSON.stringify(Object.fromEntries(Object.entries(g).slice(-200)))); }
 const reportButton = (c, g) => g.a !== null && g.ref && (g.label || !plainNames(g.a, g.b)) && h("button", { onclick: async () => { if (!confirm(t("reportAsk"))) return; try { await post(c[0], "report", { ref: g.ref }); toast(t("reported")); } catch { toast(t("slow")); } } }, t("report"));
@@ -329,7 +330,7 @@ function route() {
 function topPage() {
   const gamesAt = (c) => activity.get(c[0])?.matches ?? 0, seen = (c) => c && !activity.get(c[0])?.hidden;
   const played = courts.filter((c) => seen(c) && gamesAt(c)).sort((x, y) => gamesAt(y) - gamesAt(x) || title(x).localeCompare(title(y), "et"));
-  const mine = [...new Set(myCourts().reverse().map((x) => byCode.get(aliases[x] ?? x)))].filter(seen);
+  const mine = playedHere().reverse().map((x) => byCode.get(x)).filter(seen);
   const row = (c, place) => h("li", {}, h("button", { class: "hit", onclick: () => go(`/v/${c[0]}`) }, h("i", {}, place), h("span", {}, h("b", {}, title(c)), h("small", {}, [c[3].slice(0, 2).map(sportName).join(", "), c[5]].filter(Boolean).join(" · "))), gamesAt(c) > 0 && h("em", {}, t("games")(gamesAt(c)))));
   sheet(head(t("top"), t("lit")(played.length, courts.length), () => go("/")),
     // As many games is the same place in the table.
@@ -373,11 +374,12 @@ async function courtPage(c) {
   drawNow();
   const wide = innerWidth >= 760;
   map?.easeTo({ center: [c[2], c[1]], zoom: Math.max(map.getZoom(), 15), padding: wide ? { left: 420, top: 0, right: 0, bottom: 0 } : { bottom: innerHeight * 0.5, top: 90, left: 0, right: 0 } });
+  let shown = []; // the games on the page
   const ownAction = async (r, action, ask, said) => {
     if (!confirm(t(ask))) return;
     try {
       await post(c[0], action, { id: ownGames()[r.ref] });
-      if (action === "remove") { setOwn(r.ref, null); const a = activity.get(c[0]); if (a) a.matches = Math.max(0, a.matches - 1); justSaved.delete(c[0]); refresh(); drawTally(); }
+      if (action === "remove") { setOwn(r.ref, null); if (!shown.some((x) => ownGames()[x.ref])) mem.set("mine", JSON.stringify(myCourts().filter((x) => (aliases[x] ?? x) !== c[0]))); const a = activity.get(c[0]); if (a) a.matches = Math.max(0, a.matches - 1); justSaved.delete(c[0]); refresh(); drawTally(); }
       toast(t(said));
       if (mine === seq) route();
     } catch { toast(t("sendFail")); }
@@ -385,7 +387,7 @@ async function courtPage(c) {
   try {
     const r = await fetch(`/api/court/${c[0]}`);
     if (!r.ok) throw 0;
-    const { results } = await r.json();
+    const { results } = await r.json(); shown = results;
     if (mine !== seq) return;
     if (!results.length) return list.replaceChildren(h("p", { class: "soft" }, t("none")));
     list.replaceChildren(
