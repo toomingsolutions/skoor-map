@@ -57,7 +57,7 @@ export default {
   passOver: "Makstud kaks tundi said läbi.",
   buyList: ["Filmid kuni 2 tundi, vaadata saab kuni 20 inimest korraga.", "Üks makse selle mängu eest. Kuutasu ega kontot ei ole.", "Kaks tundi hakkab lugema esimesest alustamisest. Vahepeal võid kaamera peatada.", "Kasuta ära täna: link kehtib 12 tundi filmimise avamisest."],
   buyStops: "Maksmise ajaks otsepilt peatub. Pärast jätkad samast mängust.",
-  buyTest: "Testrežiim: päris raha ei liigu.",
+  buyTest: "Katsetame veel, aga makse on päris: kaardilt võetakse 3,99 €.",
   buyPay: "Maksa",
   buyGoing: "Avan makselehte…",
   buyAgree: "Makstes nõustud, et teenus algab kohe ja 14-päevast taganemisõigust pärast filmimise algust ei ole.",

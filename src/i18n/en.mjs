@@ -56,7 +56,7 @@ export default {
   passOver: "The two paid hours are over.",
   buyList: ["Film for up to 2 hours, with up to 20 people watching at a time.", "One payment for this match. No monthly fee and no account.", "The two hours run from your first start. You may stop the camera in between.", "Use it today: the link works for 12 hours after you opened filming."],
   buyStops: "The live video stops while you pay. You go on with the same match afterwards.",
-  buyTest: "Test mode: no real money is taken.",
+  buyTest: "We are still trying this out, but the payment is real: 3.99 € is taken from your card.",
   buyPay: "Pay",
   buyGoing: "Opening the payment page…",
   buyAgree: "By paying you agree that the service begins at once and that the 14-day right of withdrawal ends when you start filming.",
