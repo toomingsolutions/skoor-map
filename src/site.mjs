@@ -12,6 +12,8 @@ export const SITE = {
   // Filming a game in the browser, with EasySportStream. While false, only phones that opened skoor.ee/?film=<code> have it. It works from the addresses
   // EasySportStream knows, so a copy of the site needs its own arrangement.
   film: false,
+  // What one whole match costs, as shown beside the button. EasySportStream sets what is really asked (lhv_prices in its Terraform): change both.
+  matchPrice: "3,99 €",
   // The area the map shows and takes suggestions from.
   area: { west: 21.3, south: 57.4, east: 28.4, north: 59.95 },
   // scripts/courts.mjs refuses to write fewer courts than this: a guard against a half-empty answer.

@@ -105,6 +105,7 @@ input,select,textarea{width:100%;min-height:50px;border:1.5px solid #aebbb4;bord
 .maplibregl-ctrl-attrib{font-size:11px}
 /* filming: the camera picture lies behind the scoring page */
 /* the phone that only films, held sideways: everything stands beside the picture, so that it is as large as it can be */
+.asking{position:fixed;inset:0;z-index:8;overflow:auto;-webkit-user-select:auto;user-select:auto}.buylist{padding-left:20px;margin:14px 0}.buylist li{margin:7px 0}.note{background:#fff3d6;border-radius:12px;padding:10px 14px}
 .picnote{position:absolute;left:0;right:0;top:8%;margin:0;padding:0 24px;text-align:center;color:#fffc;font-size:16px}#picture.tap{z-index:6}#picture.tap iframe{pointer-events:auto}
 .camtext>span{white-space:nowrap}.camtext{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}#cambar .time{min-height:32px;padding:0 8px;border-radius:9px;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}#cambar .time i{display:inline-block;width:17px;height:17px;margin-left:6px;border-radius:50%;background:#fff3;font:700 12px/17px system-ui;text-align:center}#cambar .time.soon{background:var(--go);color:var(--go-ink)}
 .sideways #cambar{inset:0 0 auto;height:var(--seen,100dvh);padding:0;background:none;pointer-events:none}.sideways #cambar>*{pointer-events:auto}
@@ -119,7 +120,7 @@ input,select,textarea{width:100%;min-height:50px;border:1.5px solid #aebbb4;bord
 .camrow,.camsay{display:flex;align-items:center;gap:8px}.camsay{margin-top:6px;font-size:15px;line-height:1.35;flex-wrap:wrap}.camsay a{color:var(--go);font-weight:700}
 #cambar button{min-height:44px;min-width:44px;padding:0 14px;border-radius:12px;background:#ffffff24;color:#fff;font-weight:700}#cambar .go{background:var(--go);color:var(--go-ink)}.camrow .go{flex:1}
 .camtext{flex:1;min-width:0;font-size:15px;font-variant-numeric:tabular-nums}.onair{background:#e11d2e;border-radius:8px;padding:5px 9px;font-size:14px;white-space:nowrap}
-.withbar #full{padding-top:calc(56px + env(safe-area-inset-top))}.withbar #full #golive{top:calc(64px + env(safe-area-inset-top))}#cam.away{width:1px;height:1px;inset:0 auto auto 0;opacity:0;pointer-events:none}
+.withbar #full{padding-top:var(--cam-top,calc(56px + env(safe-area-inset-top)))}.withbar #full #golive{top:calc(var(--cam-top,56px) + 8px)}#cam.away{width:1px;height:1px;inset:0 auto auto 0;opacity:0;pointer-events:none}
 .camscore{display:flex;align-items:baseline;justify-content:center;gap:10px;margin-top:4px;font-size:17px;white-space:nowrap;overflow:hidden}.camscore b{font-size:22px;font-variant-numeric:tabular-nums}.camscore small{opacity:.8}
 .filmqr{width:min(70vw,300px);aspect-ratio:1;margin:16px auto;padding:14px;background:#fff;border:1px solid var(--line);border-radius:16px}.filmqr svg{display:block;width:100%;height:100%}.second.wide{display:block;width:100%;margin-top:10px}
 .filming #full{background:none}.filming #full .home{background:#1e5bd62e}.filming #full .away{background:#c4321f2e}
