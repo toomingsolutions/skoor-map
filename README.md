@@ -42,6 +42,7 @@ You can also [host your own copy](docs/self-hosting.md), for your town or countr
 
 Code: [AGPL-3.0](LICENSE). You may use, change and host it; if you run a changed version for others, offer them its source.
 Court data (`public/courts.json`): © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/).
+Numbers on the map: Noto Sans Bold (`public/font`), © The Noto Project Authors, [OFL 1.1](https://openfontlicense.org/).
 skoor.ee also shows open data of the [Estonian Sports Register](https://www.spordiregister.ee/opendata/) (CC BY 4.0, changed). It is not in this
 repository: `node scripts/register.mjs` makes it from the source.
 The Skoor name and logo (`public/icon.svg`) are not part of the licence: use your own for your copy.

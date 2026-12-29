@@ -129,14 +129,29 @@ function wholeMap() {
   map?.fitBounds([[SITE.area.west, SITE.area.south], [SITE.area.east, SITE.area.north]], WHOLE);
 }
 const drawWhole = () => { const e = $("whole"); if (e) e.hidden = !map || map.getZoom() < 8.5; };
+// The courts are ours and are drawn at once. The streets under them come from OpenFreeMap: they are added when they arrive, and asked for again when they do not.
+const STREETS = "https://tiles.openfreemap.org", OURS = ["courts", "live"], FONTS = `${STREETS}/fonts/{fontstack}/{range}.pbf`;
+const PLAIN = { version: 8, glyphs: FONTS, sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#e8eeea" } }] };
+const ownFont = (url) => (/Noto(%20| )Sans(%20| )Bold\/0-255\.pbf$/.test(url) ? { url: `${location.origin}/font/noto-sans-bold-0-255.pbf` } : undefined); // the numbers on the map
+async function streets(tries = 0) {
+  const get = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
+  try {
+    const style = await get(`${STREETS}/styles/positron`), tiles = style.sources.openmaptiles;
+    if (tiles.url) { const { tiles: urls, minzoom, maxzoom, bounds, attribution } = await get(tiles.url); style.sources.openmaptiles = { type: "vector", tiles: urls, minzoom, maxzoom, ...(bounds ? { bounds } : {}), attribution }; }
+    map.setStyle(style, { transformStyle: (now, next) => ({ ...next, sources: { ...next.sources, ...Object.fromEntries(OURS.map((k) => [k, now.sources[k]])) }, layers: [...next.layers, ...now.layers.filter((l) => OURS.includes(l.source))] }) });
+    map.isStyleLoaded() ? labels() : map.once("idle", labels);
+  } catch (e) {
+    console.warn("no streets yet:", e.message);
+    setTimeout(() => streets(tries + 1), Math.min(5000 * 2 ** tries, 120000));
+  }
+}
 function startMap() {
   try {
-    map = new maplibre.Map({ container: "map", style: "https://tiles.openfreemap.org/styles/positron", bounds: [[SITE.area.west, SITE.area.south], [SITE.area.east, SITE.area.north]], fitBoundsOptions: WHOLE, maxBounds: [[SITE.area.west - 5, SITE.area.south - 1.6], [SITE.area.east + 5, SITE.area.north + 1.6]], attributionControl: { compact: true, ...(hasRegister ? { customAttribution: '<a href="https://www.spordiregister.ee/opendata/" target="_blank" rel="noopener">Eesti spordiregister</a> (CC BY 4.0, muudetud)' } : {}) }, dragRotate: false, pitchWithRotate: false });
+    map = new maplibre.Map({ container: "map", style: PLAIN, transformRequest: ownFont, bounds: [[SITE.area.west, SITE.area.south], [SITE.area.east, SITE.area.north]], fitBoundsOptions: WHOLE, maxBounds: [[SITE.area.west - 5, SITE.area.south - 1.6], [SITE.area.east + 5, SITE.area.north + 1.6]], attributionControl: { compact: true, ...(hasRegister ? { customAttribution: '<a href="https://www.spordiregister.ee/opendata/" target="_blank" rel="noopener">Eesti spordiregister</a> (CC BY 4.0, muudetud)' } : {}) }, dragRotate: false, pitchWithRotate: false });
   } catch { toast(t("noMap")); return; }
   map.touchZoomRotate.disableRotation();
   map.on("zoomend", drawWhole);
   map.on("load", () => {
-    labels();
     map.addSource("courts", { type: "geojson", data: geo(), cluster: true, clusterRadius: 48, clusterMaxZoom: 13, clusterProperties: { lit: ["+", ["get", "lit"]] } });
     map.addLayer({ id: "clusters", type: "circle", source: "courts", filter: ["has", "point_count"], paint: { "circle-color": "#1a4d35", "circle-opacity": 0.92, "circle-radius": ["step", ["get", "point_count"], 17, 20, 21, 100, 27, 400, 33], "circle-stroke-width": 4, "circle-stroke-color": ["case", [">", ["get", "lit"], 0], "#f2a21f", "#ffffffaa"] } });
     map.addLayer({ id: "count", type: "symbol", source: "courts", filter: ["has", "point_count"], layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-allow-overlap": true }, paint: { "text-color": "#ffffff" } });
@@ -157,6 +172,7 @@ function startMap() {
       map.on("mouseleave", l, () => (map.getCanvas().style.cursor = ""));
     }
     document.documentElement.dataset.map = "ready";
+    streets();
   });
 }
 // Place names in the page's language (the style itself prefers English).
