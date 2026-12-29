@@ -20,6 +20,7 @@ import { SPORT_KEYS } from "../src/sports.mjs";
 
 const pitch = (id, tags) => ({ type: "way", id, center: { lat: 58.9, lon: 25.5 }, tags: { leisure: "pitch", ...tags } });
 import { find, makeIndex, plain } from "../src/search.mjs";
+import { here, metres } from "../src/near.mjs";
 test("private courts and non-courts are left out, printed codes are kept", () => {
   const codes = { w1: "ABCD" };
   const rows = convert([pitch(1, { sport: "soccer;basketball" }), pitch(2, { access: "private", sport: "tennis" }), pitch(3, { sport: "skateboard" }), pitch(4, {})], [{ lat: 58.9, lon: 25.5, tags: { name: "Paide" } }], codes);
@@ -199,4 +200,10 @@ test("search: any order, no dots needed, the best and the nearest first", () => 
   assert.equal(codes("tallinn", { from: [59.4, 24.81] }), "BBBB,CCCC,AAAA", "in the name, then the nearest");
   assert.equal(codes("tallinn", { from: [59.4, 24.81], favourite: (x) => x[0] === "AAAA" }), "BBBB,AAAA,CCCC");
   assert.equal(codes("cccc"), "CCCC", "the code on the sign"); assert.equal(codes("  "), ""); assert.equal(codes("väljak"), "AAAA,BBBB", "inside a joined word"); assert.equal(codes("lj"), "", "two letters only begin one"); assert.equal(find(index, "t", { limit: 1 }).length, 1);
+});
+test("where am I: the nearest court within reach, and a phone unsure of itself looks further", () => {
+  const c = (code, lat, lon) => [code, lat, lon, [0], code, "x"], all = [c("AAAA", 59.3, 24.7), c("BBBB", 59.3010, 24.7), c("CCCC", 59.3040, 24.7), c("DDDD", 59.4, 24.7)];
+  assert.ok(Math.abs(metres([59.3, 24.7], all[1]) - 111) < 2); assert.ok(Math.abs(metres([59.3, 24.7], ["", 59.3, 24.71]) - 568) < 5, "a degree of longitude is shorter here");
+  assert.equal(here(all, [59.30005, 24.7]).map((x) => x[0]).join(), "AAAA,BBBB"); assert.equal(here(all, [59.30005, 24.7], 300).map((x) => x[0]).join(), "AAAA,BBBB,CCCC");
+  assert.equal(here(all, [58, 24]).length, 0); assert.equal(here(all, [59.3, 24.7], 1e9).length, 3, "never the whole country");
 });

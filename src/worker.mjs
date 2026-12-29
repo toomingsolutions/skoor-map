@@ -57,7 +57,7 @@ async function active(env, ctx, request) {
   return res;
 }
 
-const LIVE_PER_COURT = 6;
+const LIVE_PER_COURT = 12; // a hall is one court here, with many inside
 
 async function now(env, ctx, request) {
   const key = new Request(new URL("/api/now", request.url));

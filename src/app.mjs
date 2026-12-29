@@ -10,6 +10,7 @@ import { plainNames } from "./names.mjs";
 import { retryAfter, wantsLive } from "./pace.mjs";
 import { face, isUp, newClock, played, startStop } from "./clock.mjs";
 import { addMark, addRally, countsUp, hasPeriods, hasRules, periodRules, periodSummary, playPeriods, replay, scoreMark, setPoints, shown, summary, tapValues } from "./rules.mjs";
+import { here } from "./near.mjs";
 import { find, makeIndex } from "./search.mjs";
 import { SITE } from "./site.mjs";
 import { SPORTS } from "./sports.mjs";
@@ -164,10 +165,35 @@ function labels() {
     if (l.type === "symbol" && l.source !== "courts" && JSON.stringify(l.layout?.["text-field"] ?? "").includes("name"))
       map.setLayoutProperty(l.id, "text-field", ["coalesce", ["get", `name:${lang}`], ["get", "name"]]);
 }
-function near() {
-  if (!navigator.geolocation) return toast(t("noGeo"));
-  // The position stays on the phone: it only moves the map.
-  navigator.geolocation.getCurrentPosition((p) => { go("/"); map?.flyTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 13.5 }); }, () => toast(t("noGeo")), { timeout: 10000, maximumAge: 60000 });
+function near() { go("/"); locate(false); }
+// Where am I? The position stays on the phone: it moves the map and finds the court one is standing at.
+function locate(quiet) {
+  if (!navigator.geolocation) return quiet ? undefined : toast(t("noGeo"));
+  if (!quiet) toast(t("hereLooking"));
+  navigator.geolocation.getCurrentPosition(({ coords: p }) => {
+    if (location.pathname !== "/") return; // something was opened meanwhile
+    map?.flyTo({ center: [p.longitude, p.latitude], zoom: 14 });
+    const found = here(courts.filter((c) => !activity.get(c[0])?.hidden), [p.latitude, p.longitude], p.accuracy);
+    if (found.length) herePage(found); else { $("panel").hidden = true; if (!quiet) toast(t("hereNone")); }
+  }, () => { if (!quiet) toast(t("noGeo")); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+}
+const filmsAt = (c) => filmOpen() && !(flagsOf(c) & SCHOOL) && c[3].some((i) => canFilm(SPORTS[i][0]));
+function herePage(found) {
+  const [c, ...others] = found, film = filmsAt(c);
+  $("toast").classList.remove("on");
+  show(head(title(c), t("hereAt"), () => go("/"), starButton(c)),
+    film && h("button", { class: "main", onclick: () => go(`/v/${c[0]}/filmi`) }, t("film")),
+    h("button", { class: film ? "second wide" : "main", onclick: () => go(`/v/${c[0]}/m`) }, t("play")),
+    h("button", { class: "link", onclick: () => go(`/v/${c[0]}`) }, t("hereMore")),
+    others.length > 0 && h("h2", {}, t("hereOther")), others.length > 0 && h("ul", { class: "hits" }, others.map((o) => h("li", {}, h("button", { class: "hit", onclick: () => herePage([o, ...found.filter((x) => x !== o)]) }, h("b", {}, title(o)), h("small", {}, o[3].slice(0, 3).map(sportName).join(", ")))))));
+}
+// The front page offers it at once; a phone that has allowed it is not asked again.
+async function offerHere() {
+  if (location.pathname !== "/" || !navigator.geolocation) return;
+  const state = await Promise.resolve(navigator.permissions?.query({ name: "geolocation" })).then((x) => x?.state ?? "prompt", () => "prompt");
+  if (state === "denied" || location.pathname !== "/" || !$("panel").hidden) return;
+  if (state === "granted") return locate(true);
+  show(head(t("hereAsk"), t("herePrivate"), () => go("/")), h("button", { class: "main", onclick: () => locate(false) }, t("hereFind")), h("button", { class: "second wide", onclick: () => go("/otsi") }, t("search")));
 }
 
 // The courts this phone has saved a match on; the list never leaves it.
@@ -235,17 +261,21 @@ const show = (...kids) => { $("full").hidden = true; $("panel").hidden = false; 
 const sheet = (...kids) => { $("panel").hidden = true; $("full").hidden = false; $("full").replaceChildren(h("div", { class: "sheet" }, h("div", {}, ...kids.filter(Boolean)))); };
 const head = (text, sub, close, extra) => h("div", { class: "head" }, h("div", {}, h("h1", {}, text), sub && h("p", { class: "soft" }, sub)), extra, h("button", { class: "x noprint", "aria-label": t("close"), onclick: close }, "✕"));
 
+let spot = ""; // the number of a court inside a hall: skoor.ee/v/WCGW/3 is on the posts of its third
+const at = (c, rest = "") => `/v/${c[0]}${spot ? `/${spot}` : ""}${rest}`;
+const spotName = (l = t) => (spot ? l("courtNo")(spot) : "");
 function route() {
-  seq++;
+  seq++; spot = "";
   $("aim").hidden = true;
   document.title = SITE.name;
-  const m = /^\/v\/([0-9a-z]{4})(\/silt|\/m)?(?:\/([0-9a-f]{8}))?\/?$/i.exec(location.pathname);
+  const m = /^\/v\/([0-9a-z]{4})(\/silt|\/filmi|\/m)?(?:\/([0-9a-f]{8}))?\/?$/i.exec(location.pathname.replace(/^(\/v\/[0-9a-z]{4})\/([1-9]\d?)(?=\/|$)/i, (_, v, n) => { spot = n; return v; }));
   if (m) {
     const asked = m[1].toUpperCase(), c = byCode.get(aliases[asked] ?? asked);
     if (c && c[0] !== asked) history.replaceState(null, "", location.pathname.replace(m[1], c[0]));
     if (!c) { toast(t("gone404")); $("panel").hidden = $("full").hidden = true; return; }
     document.title = `${title(c)} · ${SITE.name}`;
     if (m[2] === "/silt") return signPage(c);
+    if (m[2] === "/filmi") return filmsAt(c) ? quickFilm(c) : go(`/v/${c[0]}`);
     if (m[2] === "/m") {
       const g = m[3] && loadGames(c[0]).find((x) => x.id.startsWith(m[3]));
       if (g) { const film = toFilm && canFilm(g.sport); toFilm = false; scorePage(c, g); return film ? filmPage(c, g) : undefined; }
@@ -283,12 +313,12 @@ async function courtPage(c) {
   addEventListener("live", drawNow);
   const unfinished = loadGames(c[0]);
   show(
-    head(title(c), [...c[3].map(sportName), c[5]].join(" · "), () => go("/"), starButton(c)),
-    h("button", { class: "main", onclick: () => go(`/v/${c[0]}/m`) }, t("play")),
+    head(title(c), [spotName(), ...c[3].map(sportName), c[5]].filter(Boolean).join(" · "), () => go("/"), starButton(c)),
+    h("button", { class: "main", onclick: () => go(at(c, "/m")) }, t("play")),
     unfinished.length ? h("div", { class: "unfinished" }, unfinished.map((g) => h("button", { class: "second", onclick: () => go(gamePath(c[0], g)) }, `${t("resume")} · ${g.label ? `${g.label} · ` : ""}${g.a} ${g.sa}:${g.sb} ${g.b}`))) : null,
     h("div", { class: "row" },
       h("a", { class: "second", href: `https://www.google.com/maps/dir/?api=1&destination=${c[1]},${c[2]}`, target: "_blank", rel: "noopener" }, t("dir")),
-      filmOpen() && !(flagsOf(c) & SCHOOL) && h("button", { class: "second", onclick: () => { toFilm = true; go(`/v/${c[0]}/m`); } }, t("film"))),
+      filmsAt(c) && h("button", { class: "second", onclick: () => go(at(c, "/filmi")) }, t("film"))),
     flagsOf(c) & HALL ? h("p", { class: "soft small" }, t("access")) : null,
     now,
     levelBox(c),
@@ -391,21 +421,26 @@ function wrongPage(c) {
 function signPage(c) {
   const url = `https://${SITE.host}/v/${c[0]}`, q = qrcode(0, "Q");
   q.addData(url); q.make();
+  const svg = (n) => { const x = qrcode(0, "Q"); x.addData(n ? `${url}/${n}` : url); x.make(); return x.createSvgTag({ cellSize: 8, margin: 0, scalable: true }); };
   const L = T[SITE.signLanguage], films = !(flagsOf(c) & SCHOOL) && c[3].some((i) => canFilm(SPORTS[i][0])), says = (l) => l[films ? "signFilms" : "signScores"], box = h("div", { class: "a4qr" }), lines = h("div");
   box.innerHTML = q.createSvgTag({ cellSize: 8, margin: 0, scalable: true }); // library output, no user text
   lines.innerHTML = '<svg class="a4lines" viewBox="0 0 210 297" aria-hidden="true"><path d="M7 7H203V290H7ZM7 148.5H36M174 148.5H203M7 37a30 30 0 0 0 30-30M203 37a30 30 0 0 1-30-30M7 260a30 30 0 0 1 30 30M203 260a30 30 0 0 0-30 30"/></svg>';
   const name = c[4] || `${c[3].slice(0, 2).map((i) => SPORTS[i][SITE.signLanguage === "et" ? 1 : 2]).join(" / ")}, ${c[5]}`;
   // Nine small ones to a sheet: for a post or a door, cut out and laminated. The big one stays for a wall.
-  const small = () => { const qr = h("div", { class: "s9qr" }); qr.innerHTML = box.innerHTML; return h("div", { class: "s9" }, h("div", { class: "s9brand" }, h("img", { src: "/icon.svg", alt: "" }), SITE.name), h("div", { class: "s9title" }, says(L)), qr, h("div", { class: "s9addr" }, `${SITE.host}/v/${c[0]}`), h("div", { class: "s9name" }, name), h("div", { class: "s9foot" }, `${L.signDo} ${L.freeShort}`, h("br"), h("span", { lang: "en" }, `${says(en)}: ${en.signDo}`))); };
+  const small = (n) => { const qr = h("div", { class: "s9qr" }); qr.innerHTML = svg(n); return h("div", { class: "s9" }, h("div", { class: "s9title" }, h("img", { src: "/icon.svg", alt: "" }), L.signTitle), qr, h("div", { class: "s9addr" }, `${SITE.host}/v/${c[0]}${n ? `/${n}` : ""}`), h("div", { class: name.length > 34 ? "s9name long" : "s9name" }, n ? `${name} · ${L.courtNo(n)}` : name), h("div", { class: "s9foot" }, says(L), h("br"), L.freeShort, h("br"), h("span", { lang: "en" }, says(en)))); };
   const size = (big) => { document.body.classList.toggle("bigsign", big); pick.forEach((b, i) => b.setAttribute("aria-pressed", String(!!i === big))); };
+  // A hall with several courts: two signs for each, one for every post, with the court's number in the code.
+  const sheets = h("div", { class: "s9sheets", lang: SITE.signLanguage }), many = h("select", { id: "many" }, Array.from({ length: 20 }, (_, i) => h("option", { value: i + 1 }, i ? t("courtsIn")(i + 1) : t("oneCourt"))));
+  const fillSheets = () => { const k = +many.value, all = k > 1 ? Array.from({ length: k * 2 }, (_, i) => Math.floor(i / 2) + 1) : Array(9).fill(0); sheets.replaceChildren(...Array.from({ length: Math.ceil(all.length / 9) }, (_, p) => h("div", { class: "s9sheet" }, all.slice(p * 9, p * 9 + 9).map(small)))); };
+  many.addEventListener("change", fillSheets); fillSheets();
   const pick = [h("button", { class: "chip pick", onclick: () => size(false) }, t("signSmall")), h("button", { class: "chip pick", onclick: () => size(true) }, t("signBig"))];
   sheet(h("div", { class: "sign" },
-    h("div", { class: "noprint" }, h("button", { class: "link", onclick: () => go(`/v/${c[0]}`) }, `← ${t("back")}`), h("div", { class: "chips", style: "margin-top:10px" }, pick), h("button", { class: "main", onclick: () => print() }, t("print")), h("p", { class: "small soft" }, `${t("signPrint")} ${t("ask")}`)),
+    h("div", { class: "noprint" }, h("button", { class: "link", onclick: () => go(`/v/${c[0]}`) }, `← ${t("back")}`), h("div", { class: "chips", style: "margin-top:10px" }, pick), h("div", { class: "manybox" }, many), h("button", { class: "main", onclick: () => print() }, t("print")), h("p", { class: "small soft" }, `${t("signPrint")} ${t("ask")}`)),
     h("div", { class: "a4wrap" }, h("div", { class: "a4", lang: SITE.signLanguage }, lines,
-      h("div", { class: "a4brand" }, h("img", { src: "/icon.svg", alt: "" }), SITE.name), h("div", { class: "a4title" }, says(L)), h("div", { class: "a4sub" }, L.signDo), box,
+      h("div", { class: "a4title" }, h("img", { src: "/icon.svg", alt: "" }), L.signTitle), h("div", { class: "a4sub" }, says(L)), box,
       h("div", { class: "a4addr" }, `${SITE.host}/v/${c[0]}`), h("div", { class: name.length > 36 ? "a4name long" : "a4name" }, name),
-      h("div", { class: "a4foot" }, L.free, h("br"), h("span", { lang: "en" }, `${says(en)}: ${en.signDo}`), h("br"), SITE.contact))),
-    h("div", { class: "s9sheet", lang: SITE.signLanguage }, Array.from({ length: 9 }, small))));
+      h("div", { class: "a4foot" }, L.free, h("br"), h("span", { lang: "en" }, says(en)), h("br"), SITE.contact))),
+    sheets));
   size(false);
 }
 
@@ -465,7 +500,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && !/
 function playPage(c) {
   const options = [...new Set([...c[3], ...SPORTS.keys()])];
   const sport = h("select", { id: "sp" }, options.map((i) => h("option", { value: SPORTS[i][0] }, sportName(i))));
-  const a = h("input", { id: "na", maxlength: 20, placeholder: t("blue"), autocomplete: "off" }), b = h("input", { id: "nb", maxlength: 20, placeholder: t("red"), autocomplete: "off" }), live = h("input", { id: "lv", type: "checkbox" }), label = h("input", { id: "lb", maxlength: 20, placeholder: t("labelHint"), autocomplete: "off" });
+  const a = h("input", { id: "na", maxlength: 20, placeholder: t("blue"), autocomplete: "off" }), b = h("input", { id: "nb", maxlength: 20, placeholder: t("red"), autocomplete: "off" }), live = h("input", { id: "lv", type: "checkbox" }), label = h("input", { id: "lb", maxlength: 20, placeholder: t("labelHint"), autocomplete: "off", value: spotName() });
   const format = h("select", { id: "fm" }), formatBox = h("div", {}, h("label", { for: "fm" }, t("format")), format);
   const to = h("select", { id: "to" }), toBox = h("div", {}, h("label", { for: "to" }, t("setTo")), to);
   const count = h("select", { id: "pn" }), minutes = h("input", { id: "pm", type: "number", inputmode: "numeric", min: 1, max: 90, required: true }), periodBox = h("div", { class: "two" }, h("div", {}, h("label", { for: "pn" }, t("periods")), count), h("div", {}, h("label", { for: "pm" }, t("minutes")), minutes));
@@ -485,11 +520,36 @@ function playPage(c) {
     showFormat();
   };
   format.addEventListener("change", showFormat); sport.addEventListener("change", showSport); showSport();
-  sheet(head(t("play"), title(c), () => go(`/v/${c[0]}`)),
+  sheet(head(t("play"), [title(c), spotName()].filter(Boolean).join(" · "), () => go(at(c))),
     h("form", { onsubmit: (e) => { e.preventDefault(); const game = { id: uuid(), sport: sport.value, a: a.value.trim() || t("blue"), b: b.value.trim() || t("red"), sa: 0, sb: 0, t: Date.now(), live: live.checked, label: label.value.trim(), ...(format.value === "p" ? { per: { periods: +count.value, minutes: Math.min(90, Math.max(1, Math.round(+minutes.value) || 1)) }, points: "", clock: newClock(), clocks: [] } : {}), ...(hasRules(sport.value) && +format.value ? { bestOf: +format.value, points: "", ...(+to.value ? { to: +to.value } : {}) } : {}) }; mem.set(gameKey(c[0], game), JSON.stringify(game)); go(gamePath(c[0], game)); } },
       h("label", { for: "sp" }, t("sport")), sport, formatBox, toBox, periodBox, h("label", { for: "na" }, t("sideA")), a, h("label", { for: "nb" }, t("sideB")), b, h("p", { class: "small soft" }, t("nameHint")), h("label", { for: "lb" }, `${t("label")} (${t("optional")})`), label, ...(flagsOf(c) & SCHOOL ? [] : [h("label", { class: "check" }, live, h("span", {}, t("liveShow"))), h("p", { class: "small soft" }, t("liveHint"))]), h("button", { class: "main" }, t("start"))));
 }
 const uuid = () => crypto.randomUUID();
+// From "Film the match" straight to the camera: the usual rules of the sport, and names only for those who want them.
+function quickFilm(c) {
+  let pick = c[3].find((i) => canFilm(SPORTS[i][0]));
+  const where = at(c), label = spotName();
+  const a = h("input", { id: "na", maxlength: 20, placeholder: t("blue"), "aria-label": t("sideA"), autocomplete: "off" }), b = h("input", { id: "nb", maxlength: 20, placeholder: t("red"), "aria-label": t("sideB"), autocomplete: "off" });
+  const made = () => {
+    const key = SPORTS[pick][0], to = hasRules(key) && setPoints(key)[0];
+    const g = { id: uuid(), sport: key, a: a.value.trim() || t("blue"), b: b.value.trim() || t("red"), sa: 0, sb: 0, t: Date.now(), live: false, label, ...(hasRules(key) ? { bestOf: 3, points: "", ...(to ? { to } : {}) } : {}) };
+    mem.set(gameKey(c[0], g), JSON.stringify(g)); history.replaceState(null, "", gamePath(c[0], g));
+    return g;
+  };
+  const sports = c[3].filter((i) => canFilm(SPORTS[i][0])), chips = sports.map((i) => h("button", { class: "chip pick", type: "button", "aria-pressed": String(i === pick), onclick: () => { pick = i; chips.forEach((x, n) => x.setAttribute("aria-pressed", String(sports[n] === pick))); } }, sportName(i)));
+  sheet(head(t("film"), [title(c), label].filter(Boolean).join(" · "), () => go(where)), sports.length > 1 && h("div", { class: "chips wrap" }, chips),
+    h("div", { class: "two names" }, a, b),
+    ...filmChoices(SITE.freeHalls?.includes(c[0]), (how) => { const g = made(); how(c, g); }),
+    h("button", { class: "link", onclick: () => { toFilm = true; go(`${where}/m`); } }, t("filmSettings")));
+}
+// What is agreed to, and the ways to film. `run` gets what to do with the match.
+function filmChoices(freeHere, run) {
+  return [h("p", {}, h("b", {}, t("filmAgree"))),
+    h("button", { class: "main", onclick: () => run((c, g) => { openCam(c, g, { auto: true }); scorePage(c, g); }) }, t("filmGo")),
+    h("button", { class: "second wide", onclick: () => run((c, g) => { openCam(c, g, { other: true }); otherPhonePage(c, g); }) }, t("filmOther")),
+    h("p", { class: "small soft" }, t(freeHere ? "filmFreeHall" : "filmFree"), " ", !freeHere && h("button", { class: "inlink", onclick: () => run((c, g) => { openCam(c, g); scorePage(c, g); }) }, `${t("wholeMatch")} ${SITE.matchPrice}`)),
+    h("p", { class: "small soft" }, t("filmNote"), " ", h("a", { href: `${CAMERA}/c/pages/privacy#match-room`, target: "_blank", rel: "noopener" }, t("filmMore")))];
+}
 function scorePage(c, g) {
   const mayShow = !(flagsOf(c) & SCHOOL);
   if (!mayShow) g.live = false;
@@ -589,10 +649,7 @@ let cam = null; // { c, g, box, bar, now, was }
 function filmPage(c, g) {
   if (g.paidRoom) { g.shut = false; openCam(c, g, { room: g.paidRoom }); return scorePage(c, g); } // paid for: the same video, not a new one
   const back = () => scorePage(c, g);
-  sheet(head(t("film"), null, back), h("p", {}, t("filmHow")), h("p", {}, h("b", {}, t("filmAgree"))),
-    h("button", { class: "main", onclick: () => { openCam(c, g); back(); } }, t("filmYes")),
-    h("button", { class: "second wide", onclick: () => { openCam(c, g, { other: true }); otherPhonePage(c, g); } }, t("filmOther")), h("button", { class: "second", onclick: back }, t("backToScore")),
-    h("p", { class: "small soft" }, t("filmNote"), " ", h("a", { href: `${CAMERA}/c/pages/privacy#match-room`, target: "_blank", rel: "noopener" }, t("filmMore"))));
+  sheet(head(t("film"), null, back), ...filmChoices(SITE.freeHalls?.includes(c[0]), (how) => how(c, g)), h("button", { class: "second", onclick: back }, t("backToScore")));
 }
 // Another phone films: it scans this, and the score goes on coming from here.
 function otherPhonePage(c, g) {
@@ -615,16 +672,16 @@ function cameraPage() {
   if (!/^[a-z2-9]{12}\.[\w-]{10,300}\.[a-f0-9]{40}$/.test(room)) { toast(t("gone404")); return go("/"); }
   if (resume) { resume = null; $("full").hidden = true; awake(); return openCam(null, null, { room, done: again }); }
   sheet(head(t("film"), null, () => go("/")), h("p", {}, t("filmHere")), h("p", {}, h("b", {}, t("filmAgree"))),
-    h("button", { class: "main", onclick: () => { $("full").hidden = true; awake(); openCam(null, null, { room, done: again }); } }, t("filmYes")),
+    h("button", { class: "main", onclick: () => { $("full").hidden = true; awake(); openCam(null, null, { room, done: again, auto: true }); } }, t("filmGo")),
     h("p", { class: "small soft" }, t("filmNote"), " ", h("a", { href: `${CAMERA}/c/pages/privacy#match-room`, target: "_blank", rel: "noopener" }, t("filmMore"))));
 }
 const roomPage = (room) => { const i = room.indexOf("."); return `${CAMERA}/film/${room.slice(0, i)}#in=${encodeURIComponent(location.origin)}&pass=${encodeURIComponent(room.slice(i + 1))}`; };
 // `other`: another phone films, this one only sends the score. `room`: one that exists already. `done`: what to show when the camera is closed.
-function openCam(c, g, { other = false, room = null, done = null, ref = null } = {}) {
+function openCam(c, g, { other = false, room = null, done = null, ref = null, auto = false } = {}) {
   closeCam();
   const bar = h("div", { id: "cambar" });
   const box = h("div", { id: "cam" }, h("iframe", { src: room ? roomPage(room) : `${CAMERA}/c/pages/film-now`, allow: "camera; microphone; screen-wake-lock; autoplay", title: t("film") }));
-  cam = { c, g, box, bar, other, done, ref, room, now: { state: "loading" }, was: false };
+  cam = { c, g, box, bar, other, done, ref, room, auto, now: { state: "loading" }, was: false };
   if (g) { g.room = other ? room : null; mem.set(gameKey(c[0], g), JSON.stringify(g)); }
   document.body.append(box, bar); document.body.classList.add("withbar"); if (other) box.classList.add("away"); else document.body.classList.add("filming");
   if (!g) document.body.classList.add("filmonly");
@@ -694,12 +751,13 @@ addEventListener("message", (e) => {
   if (!cam || e.origin !== CAMERA || e.source !== cam.box.firstChild.contentWindow || e.data?.from !== "ess-film") return;
   if (e.data.pay) return paidAnswer(e.data.pay);
   const { g, c } = cam, before = cam.now.state, was = onAir(), m = e.data;
-  if (m.state === "hello") return toCam({ do: "open", agreed: true, home: g.a, away: g.b, code: mem.get("film") ?? undefined });
+  if (m.state === "hello") return toCam({ do: "open", agreed: true, home: g.a, away: g.b, court: c[0], code: mem.get("film") ?? undefined });
   if (m.state === "refused") { closeCam(); return alert(filmSays(m)); }
   cam.now = m;
   if (m.state !== before) {
     if (m.state === "live") cam.was = true;
     if (m.state === "ready" || m.state === "live") camScore(g);
+    if (m.state === "ready" && cam.auto) { cam.auto = false; toCam({ do: "start" }); } // the button that was pressed said so
   }
   // What was paid for stays with the game: a reload or a closed camera loses nothing.
   const bought = m.paid || m.passUsed ? m.room : g?.paidRoom; // also when its time is over: two more hours go to the same video
@@ -775,7 +833,7 @@ const filmSays = (m) => t("filmSays")[m.code] ?? (m.text || t("filmSays").offlin
 const spent = (m) => ["free_over", "guest_used", "guest_full"].includes(m.code);
 function drawCam() {
   if (!cam) return;
-  const m = cam.now, live = m.state === "live", key = JSON.stringify([m.state, m.code, m.left, m.viewers, m.link, m.idle, m.other, m.score, m.paid, m.passUsed, m.paid && mayBuy(m), cam.why, wantsPicture(), lang]);
+  const m = cam.now, live = m.state === "live", key = JSON.stringify([m.state, m.code, m.left, m.viewers, m.link, m.idle, m.other, m.score, m.paid, m.passUsed, m.hall, m.paid && mayBuy(m), cam.why, wantsPicture(), lang]);
   if (key === cam.drawn) return;
   cam.drawn = key;
   const button = (label, on, cls = "") => h("button", { class: cls, onclick: on }, label);
@@ -792,7 +850,7 @@ function drawCam() {
   const longer = [h("b", {}, t("longerTitle")), h("span", {}, t("longer")), buy, button(t("close"), () => { cam.why = false; drawCam(); })];
   const say = m.idle != null ? [t("filmIdle")(mmss(m.idle)), button(t("filmKeep"), () => toCam({ do: "keep" }), "go")]
     : live && m.paid && buy ? [t("passSoon"), buy] : live && cam.why && !m.paid ? longer : !live && spent(m) ? [m.passUsed ? t("passOver") : filmSays(m), buy]
-      : m.state === "ready" && !cam.other && !cam.was ? (m.paid ? [t("passReady"), buy] : m.passUsed ? [t("passOver"), buy] : buy && [t("freeOr"), buy])
+      : m.state === "ready" && !cam.other && !cam.was ? (m.paid ? [t(m.hall ? "passHall" : "passReady"), buy] : m.passUsed ? [t("passOver"), buy] : buy && [t("freeOr"), buy])
       : cam.other && buy && (m.other === "live" || cam.why || isMore(m)) ? [t(m.passUsed ? "passOver" : m.paid ? "passSoon" : "scorerBuys"), buy]
       : !live && t("filmSays")[m.code] ? [filmSays(m)] : null;
   cam.bar.replaceChildren(h("div", { class: "camrow" }, ...row.filter(Boolean)), ...(say ? [h("div", { class: "camsay", role: "status" }, ...say)] : []), ...(s ? [h("div", { class: "camscore" }, h("span", {}, s.home), h("b", {}, `${s.hs}:${s.as}`), h("span", {}, s.away), s.line && h("small", {}, s.line))] : []));
@@ -841,3 +899,4 @@ addEventListener("keydown", (e) => { if (e.key === "/" && !/^(INPUT|TEXTAREA|SEL
 drawTop(); startMap(); route();
 if (filmingIsOn) { if (location.pathname === "/") show(head(t("filmOn"), null, () => go("/")), h("ol", {}, t("filmSteps").map((x) => h("li", {}, x)))); else toast(t("filmOn")); }
 pollActive();
+if (!filmingIsOn) offerHere();
