@@ -138,6 +138,7 @@ async function streets(tries = 0) {
   try {
     const style = await get(`${STREETS}/styles/positron`), tiles = style.sources.openmaptiles;
     if (tiles.url) { const { tiles: urls, minzoom, maxzoom, bounds, attribution } = await get(tiles.url); style.sources.openmaptiles = { type: "vector", tiles: urls, minzoom, maxzoom, ...(bounds ? { bounds } : {}), attribution }; }
+    if (!map) return;
     map.setStyle(style, { transformStyle: (now, next) => ({ ...next, sources: { ...next.sources, ...Object.fromEntries(OURS.map((k) => [k, now.sources[k]])) }, layers: [...next.layers, ...now.layers.filter((l) => OURS.includes(l.source))] }) });
     map.isStyleLoaded() ? labels() : map.once("idle", labels);
   } catch (e) {
@@ -145,10 +146,24 @@ async function streets(tries = 0) {
     setTimeout(() => streets(tries + 1), Math.min(5000 * 2 ** tries, 120000));
   }
 }
+// A browser may take the graphics away and give them back. A sick one does it without end: the map is then built again and again, until the browser kills
+// the page for the memory it eats (Safari, 30 December 2026). After a few times the page goes on without a map.
+let mapGone = false, losses = [];
+function graphicsLost() {
+  losses = [...losses.filter((x) => Date.now() - x < 60000), Date.now()];
+  if (losses.length < 4 || mapGone) return;
+  mapGone = true;
+  setTimeout(() => { const m = map; map = undefined; try { m.remove(); } catch { /* it was broken already */ } $("map").replaceChildren(); drawWhole(); if (location.pathname === "/") noMapPage(); });
+}
+function noMapPage() {
+  show(h("h1", {}, t("noMap")), h("p", { class: "soft" }, t("noMapHow")), h("button", { class: "main", onclick: () => go("/otsi") }, t("search")),
+    h("button", { class: "second wide", onclick: () => locate(false) }, t("hereFind")), h("button", { class: "link", onclick: () => location.reload() }, t("noMapAgain")));
+}
 function startMap() {
   try {
     map = new maplibre.Map({ container: "map", style: PLAIN, transformRequest: ownFont, bounds: [[SITE.area.west, SITE.area.south], [SITE.area.east, SITE.area.north]], fitBoundsOptions: WHOLE, maxBounds: [[SITE.area.west - 5, SITE.area.south - 1.6], [SITE.area.east + 5, SITE.area.north + 1.6]], attributionControl: { compact: true, ...(hasRegister ? { customAttribution: '<a href="https://www.spordiregister.ee/opendata/" target="_blank" rel="noopener">Eesti spordiregister</a> (CC BY 4.0, muudetud)' } : {}) }, dragRotate: false, pitchWithRotate: false });
-  } catch { toast(t("noMap")); return; }
+  } catch { mapGone = true; return; }
+  map.on("webglcontextlost", graphicsLost);
   map.touchZoomRotate.disableRotation();
   map.on("zoomend", drawWhole);
   map.on("load", () => {
@@ -159,7 +174,7 @@ function startMap() {
     map.addSource("live", { type: "geojson", data: liveGeo() });
     map.addLayer({ id: "pulse", type: "circle", source: "live", paint: { "circle-color": "#e11d2e", "circle-opacity": 0.3, "circle-radius": 20 } });
     map.addLayer({ id: "livedots", type: "circle", source: "live", paint: { "circle-color": "#e11d2e", "circle-radius": 9, "circle-stroke-width": 3, "circle-stroke-color": "#fff" } });
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) setInterval(() => { if (liveGames.length && !document.hidden) { const w = (Date.now() % 1500) / 1500; map.setPaintProperty("pulse", "circle-radius", 10 + 18 * w); map.setPaintProperty("pulse", "circle-opacity", 0.45 * (1 - w)); } }, 60);
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) setInterval(() => { if (map && liveGames.length && !document.hidden) { const w = (Date.now() % 1500) / 1500; map.setPaintProperty("pulse", "circle-radius", 10 + 18 * w); map.setPaintProperty("pulse", "circle-opacity", 0.45 * (1 - w)); } }, 60);
     map.on("click", (e) => {
       const p = 8, box = [[e.point.x - p, e.point.y - p], [e.point.x + p, e.point.y + p]];
       const f = map.queryRenderedFeatures(box, { layers: ["livedots", "clusters", "dots"] })[0];
@@ -190,7 +205,7 @@ function locate(quiet) {
     if (location.pathname !== "/") return; // something was opened meanwhile
     map?.flyTo({ center: [p.longitude, p.latitude], zoom: 14 });
     const found = here(courts.filter((c) => !activity.get(c[0])?.hidden), [p.latitude, p.longitude], p.accuracy);
-    if (found.length) herePage(found); else { $("panel").hidden = true; if (!quiet) toast(t("hereNone")); }
+    if (found.length) herePage(found); else { if (mapGone) noMapPage(); else $("panel").hidden = true; if (!quiet) toast(t("hereNone")); }
   }, () => { if (!quiet) toast(t("noGeo")); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
 }
 const filmsAt = (c) => filmOpen() && !(flagsOf(c) & SCHOOL) && c[3].some((i) => canFilm(SPORTS[i][0]));
@@ -306,6 +321,7 @@ function route() {
   if (location.pathname === "/f") return cameraPage();
   if (location.pathname === "/makse") return paidPage();
   $("panel").hidden = $("full").hidden = true;
+  if (mapGone && location.pathname === "/") noMapPage();
 }
 
 function levelBox(c) {
