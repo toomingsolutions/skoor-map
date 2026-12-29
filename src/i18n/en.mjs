@@ -123,6 +123,12 @@ export default {
   label: "Label for the court or game",
   labelHint: "such as Court 2",
   wholeMap: "All of Estonia",
+  filmHow: "Let somebody else scan this code with their phone and film. The score you keep here gets into the video by itself.",
+  filmOpen: "Let somebody else scan this code with their phone and film while you keep score. EasySportStream opens with the right sport.",
+  filmHere: "Open on this phone",
+  filmNote: "One phone cannot film and keep score at the same time.",
+  backToScore: "Back to the score",
+  filmFail: "The score could not be connected to the video. You can still film.",
   source: "Source code and contributing",
   // [pealkiri / heading, tekst / text]
   about: [
@@ -153,6 +159,10 @@ export default {
     [
       "Map",
       "Court data: © OpenStreetMap contributors, ODbL licence. Halls and some courts and names: open data of the Estonian Sports Register, CC BY 4.0, changed and combined by us. The map picture comes from OpenFreeMap, whose server sees your IP address when the map loads.",
+    ],
+    [
+      "Filming",
+      "Games are filmed with EasySportStream, our other product. When you choose “Film the match” while keeping score, it is given the names, the score and the clock.",
     ],
     [
       "Who makes it?",

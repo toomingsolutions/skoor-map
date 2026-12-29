@@ -2,9 +2,11 @@ import aliases from "../data/aliases.json";
 import codes from "../data/live-codes.json";
 import noLive from "../data/no-live.json";
 import { plainNames } from "./names.mjs";
+import { SITE } from "./site.mjs";
 import { SPORT_KEYS } from "./sports.mjs";
 import { checkClock } from "./clock.mjs";
 import { checkPeriods, checkState } from "./rules.mjs";
+import { canFilm, createMatch, sendScore } from "./film.mjs";
 import { LIVE_FOR, nowBody } from "./now.mjs";
 import { orLastGood } from "./stale.mjs";
 import { checkSuggestion, cleanText } from "./suggest.mjs";
@@ -76,6 +78,7 @@ async function showLive(env, code, body) {
   if (NO_LIVE.has(code)) return json({ error: "school" }, 403);
   const { error, value: v } = checkResult(body);
   if (error) return json({ error }, 400);
+  await toVideo(env, v, body);
   const now = Date.now();
   if (await env.DB.prepare("SELECT 1 FROM results WHERE id = ?").bind(v.id).first()) return json({ error: "over" }, 409);
   const others = await env.DB.prepare("SELECT count(*) AS n FROM live WHERE court = ? AND at > ? AND id <> ?").bind(code, now - LIVE_FOR, v.id).first("n");
@@ -102,9 +105,31 @@ async function court(env, ctx, request, code) {
   return json(body);
 }
 
+// The score goes on to the video. A failure there must not disturb the game here. Awaited, so that scores arrive in order.
+async function toVideo(env, value, body) {
+  if (!body.filmed) return;
+  try {
+    const film = await env.DB.prepare("SELECT match, key FROM films WHERE id = ?").bind(value.id).first();
+    if (film) await sendScore(film, value, body.state, value.clock ? JSON.parse(value.clock) : null);
+  } catch (e) { console.warn(JSON.stringify({ level: "warn", event: "film_score_failed", message: String(e?.message) })); }
+}
+async function film(env, code, body) {
+  if (!SITE.filmScore) return json({ error: "off" }, 404);
+  const { error, value } = checkResult(body);
+  if (error || !canFilm(value.sport)) return json({ error: error ?? "sport" }, 400);
+  let row = await env.DB.prepare("SELECT match, key FROM films WHERE id = ?").bind(value.id).first();
+  if (!row) {
+    row = await createMatch(value, body.state, value.label);
+    await env.DB.prepare("INSERT INTO films (id, match, key, at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING").bind(value.id, row.match, row.key, Date.now()).run();
+  }
+  await toVideo(env, value, { ...body, filmed: true });
+  return json({ match: row.match, key: row.key }, 201);
+}
+
 async function save(env, ctx, request, code, body) {
   const { error, value: v } = checkResult(body);
   if (error) return json({ error }, 400);
+  await toVideo(env, v, body);
   const now = Date.now();
   const n = await env.DB.prepare("SELECT count(*) AS n FROM (SELECT 1 FROM results WHERE court = ? AND at > ? LIMIT ?)")
     .bind(code, now - DAY, PER_COURT_PER_DAY).first("n");
@@ -177,7 +202,7 @@ async function suggest(env, body, code) {
 
 async function api(request, env, ctx) {
   const res = await answer(request, env, ctx);
-  if (request.method === "POST" && res.ok && !new URL(request.url).pathname.endsWith("/suggest")) tell(env, ctx);
+  if (request.method === "POST" && res.ok && !/\/(suggest|film|score)$/.test(new URL(request.url).pathname)) tell(env, ctx);
   return res;
 }
 
@@ -195,7 +220,7 @@ async function answer(request, env, ctx) {
     return json({ waiting: await env.DB.prepare(
       "SELECT (SELECT count(*) FROM suggestions) + (SELECT count(DISTINCT p.ref) FROM reports p JOIN results r ON r.ref = p.ref) AS n",
     ).first("n") }, 200, "public, max-age=60");
-  const m = pathname === "/api/suggest" ? [null, null, "suggest"] : /^\/api\/court\/([2-9A-Z]{4})(?:\/(result|suggest|report|live|end|hide|remove))?$/.exec(pathname);
+  const m = pathname === "/api/suggest" ? [null, null, "suggest"] : /^\/api\/court\/([2-9A-Z]{4})(?:\/(result|suggest|report|live|end|hide|remove|film|score))?$/.exec(pathname);
   if (m?.[1] && aliases[m[1]]) m[1] = aliases[m[1]]; // a sign may carry the code of a court that was listed twice
   if (!m || (m[1] !== null && !COURTS.has(m[1]))) return json({ error: "not_found" }, 404);
   const [, code, action] = m;
@@ -203,7 +228,7 @@ async function answer(request, env, ctx) {
   if (request.method !== "POST") return json({ error: "method" }, 405);
   if (request.headers.get("origin") !== origin) return json({ error: "origin" }, 403);
   const address = request.headers.get("cf-connecting-ip") ?? "local";
-  const { success } = await (action === "live" ? env.LIVE : env.WRITES).limit({ key: address });
+  const { success } = await (["live", "score"].includes(action) ? env.LIVE : env.WRITES).limit({ key: address });
   if (!success) return json({ error: "slow_down" }, 429);
   const text = await request.text();
   if (text.length > 1000) return json({ error: "size" }, 413);
@@ -211,6 +236,13 @@ async function answer(request, env, ctx) {
   try { body = JSON.parse(text); } catch { return json({ error: "json" }, 400); }
   if (action === "suggest") return suggest(env, body, code);
   if (action === "live") return showLive(env, code, body);
+  if (action === "film") return film(env, code, body);
+  if (action === "score") { // a filmed game that is not shown live here
+    const { error, value } = checkResult(body);
+    if (error) return json({ error }, 400);
+    await toVideo(env, value, body);
+    return json({ ok: true });
+  }
   if (action === "end") {
     await env.DB.prepare("DELETE FROM live WHERE id = ? AND court = ?").bind(String(body?.id), code).run();
     return json({ ok: true });
@@ -233,6 +265,7 @@ export default {
   },
   async scheduled(_event, env) {
     await env.DB.prepare("DELETE FROM results WHERE at < ?").bind(Date.now() - KEEP_DAYS * DAY).run();
+    await env.DB.prepare("DELETE FROM films WHERE at < ?").bind(Date.now() - 7 * DAY).run();
     await env.DB.prepare("DELETE FROM reports WHERE at < ?").bind(Date.now() - KEEP_DAYS * DAY).run();
     await env.DB.prepare("DELETE FROM live WHERE at < ?").bind(Date.now() - DAY).run();
   },

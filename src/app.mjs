@@ -4,6 +4,7 @@ import { period } from "sport-scoring";
 import en from "./i18n/en.mjs";
 import et from "./i18n/et.mjs";
 import { allCourts, neighbours } from "./courts.mjs";
+import { canFilm, filmLink, keepsWholeSets } from "./film.mjs";
 import { HALL, SCHOOL, flagsOf } from "./flags.mjs";
 import { plainNames } from "./names.mjs";
 import { retryAfter, wantsLive } from "./pace.mjs";
@@ -243,7 +244,7 @@ async function courtPage(c) {
     unfinished.length ? h("div", { class: "unfinished" }, unfinished.map((g) => h("button", { class: "second", onclick: () => go(gamePath(c[0], g)) }, `${t("resume")} · ${g.label ? `${g.label} · ` : ""}${g.a} ${g.sa}:${g.sb} ${g.b}`))) : null,
     h("div", { class: "row" },
       h("a", { class: "second", href: `https://www.google.com/maps/dir/?api=1&destination=${c[1]},${c[2]}`, target: "_blank", rel: "noopener" }, t("dir")),
-      h("a", { class: "second", href: "https://easysportstream.com/", target: "_blank", rel: "noopener" }, t("film"))),
+      h("a", { class: "second", href: c[3].some((i) => canFilm(SPORTS[i][0])) ? filmLink(SPORTS[c[3].find((i) => canFilm(SPORTS[i][0]))][0]) : "https://easysportstream.com/", target: "_blank", rel: "noopener" }, t("film"))),
     flagsOf(c) & HALL ? h("p", { class: "soft small" }, t("access")) : null,
     now,
     levelBox(c),
@@ -383,7 +384,7 @@ async function endLive(c, g) {
   await inFlight;
   await post(c[0], "end", { id: g.id });
 }
-const wire = (g) => ({ id: g.id, sport: g.sport, a: g.a, b: g.b, sa: g.sa, sb: g.sb, ...(g.label ? { label: g.label } : {}), ...(g.bestOf ? { state: replay(g) } : g.per ? { state: playPeriods(g), clock: clockOf(g) } : {}) });
+const wire = (g) => ({ id: g.id, sport: g.sport, a: g.a, b: g.b, sa: g.sa, sb: g.sb, ...(g.label ? { label: g.label } : {}), ...(g.film ? { filmed: true } : {}), ...(g.bestOf ? { state: replay(g) } : g.per ? { state: playPeriods(g), clock: clockOf(g) } : {}) });
 function clockOf(g) {
   const st = playPeriods(g), p = period(st);
   return { n: p.n, overtime: p.overtime, of: st.rules.periods, minutes: p.overtime ? st.rules.overtimeMinutes : st.rules.minutes, ms: Math.min(10_800_000, Math.round(played(g.clock, Date.now()))), up: countsUp(g.sport), runs: g.clock.since !== null };
@@ -394,10 +395,10 @@ function tick(e) { const k = e.clock, ms = k.runs ? k.ms + Date.now() - k.got : 
 setInterval(() => document.querySelectorAll(".liveclock").forEach(tick), 1000);
 const setsText = (sets) => (sets ?? []).map(([x, y]) => `${x}:${y}`).join("  ");
 async function sendLive(c, g) {
-  if (!g.live) return;
+  if (!g.live && !g.film) return;
   if (sending) { again = [c, g]; return; }
   sending = true;
-  const sent = post(c[0], "live", wire(g));
+  const sent = post(c[0], g.live ? "live" : "score", wire(g));
   inFlight = sent.catch(() => {});
   try { await sent; } catch (e) { if (g.live && e.code && e.code !== "slow_down") { g.live = false; mem.set(gameKey(c[0], g), JSON.stringify(g)); $("golive")?.setAttribute("aria-pressed", "false"); toast(t(e.code === "name" ? "badName" : "liveFail")); } }
   await new Promise((ok) => setTimeout(ok, 1200));
@@ -457,7 +458,7 @@ function scorePage(c, g) {
   const look = () => {
     if (g.per) { const st = playPeriods(g), { sa, sb } = periodSummary(st); return { over: st.over, sa, sb, big: [String(sa), String(sb)], rows: st.periods.length > 1 ? st.periods : [], canEnd: !st.over }; }
     const st = replay(g), last = st.sets.at(-1), { sa, sb } = summary(st);
-    return { over: !!st.matchWinner, sa, sb, big: shown(st), rows: ["tennis", "padel"].includes(g.sport) || st.matchWinner ? st.sets : st.sets.slice(0, -1), canEnd: !st.matchWinner && g.bestOf > 1 && last[0] !== last[1] };
+    return { over: !!st.matchWinner, sa, sb, big: shown(st), rows: ["tennis", "padel"].includes(g.sport) || st.matchWinner ? st.sets : st.sets.slice(0, -1), canEnd: !st.matchWinner && g.bestOf > 1 && !(g.film && keepsWholeSets(g.sport)) && last[0] !== last[1] };
   };
   const draw = () => {
     const v = look();
@@ -509,7 +510,7 @@ function scorePage(c, g) {
       e.currentTarget.setAttribute("aria-pressed", String(g.live)); e.currentTarget.lastChild.textContent = t(g.live ? "liveOn" : "liveShow");
       if (g.live) sendLive(c, g); else { endLive(c, g).then(() => toast(t("liveOff")), () => toast(t("slow"))); }
     } }, h("span", { class: "dot" }), h("span", {}, t(g.live ? "liveOn" : "liveShow"))),
-    h("div", { class: "foot" }, h("button", { onclick: () => { if (confirm(t("quitAsk"))) { if (g.live) { g.live = false; endLive(c, g).catch(() => {}); } mem.set(gameKey(c[0], g), null); leave(); } } }, t("quit")), undo, h("button", { class: "done", onclick: () => endPage(c, g, leave) }, t("finish")))].filter(Boolean));
+    h("div", { class: "foot" }, h("button", { onclick: () => { if (confirm(t("quitAsk"))) { if (g.live) { g.live = false; endLive(c, g).catch(() => {}); } mem.set(gameKey(c[0], g), null); leave(); } } }, t("quit")), undo, canFilm(g.sport) && h("button", { class: "camera", "aria-label": t("film"), title: t("film"), onclick: () => filmPage(c, g) }, cameraIcon()), h("button", { class: "done", onclick: () => endPage(c, g, leave) }, t("finish")))].filter(Boolean));
   if (byRules) draw();
 }
 // No network, or the server is having a bad moment: try again for about a minute. The game's id keeps it from counting twice.
@@ -519,6 +520,22 @@ async function patiently(work, say) {
     say();
     await new Promise((ok) => setTimeout(ok, wait * 1000));
   }
+}
+function cameraIcon() {
+  const e = h("span", { class: "icon" });
+  e.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h9A1.5 1.5 0 0 1 15 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 3 16.5zM15 11l6-3.5v9L15 13z"/></svg>';
+  return e;
+}
+// One phone keeps the score, another one films: this page is for handing the game over to it.
+async function filmPage(c, g) {
+  const back = () => scorePage(c, g), box = h("div", { class: "a4qr filmqr" }), open = h("a", { class: "second", target: "_blank", rel: "noopener" }, t("filmHere"));
+  const show = (link) => { const q = qrcode(0, "M"); q.addData(link); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 6, margin: 0, scalable: true }); open.href = link; };
+  sheet(head(t("film"), null, back), h("p", {}, t(SITE.filmScore ? "filmHow" : "filmOpen")), box, open, h("p", { class: "small soft" }, t("filmNote")), h("button", { class: "main", onclick: back }, t("backToScore")));
+  if (!SITE.filmScore) return show(filmLink(g.sport));
+  try {
+    if (!g.film) { g.film = await patiently(() => post(c[0], "film", wire(g)), () => toast(t("retrying"))); mem.set(gameKey(c[0], g), JSON.stringify(g)); }
+    show(filmLink(g.sport, g.film));
+  } catch { show(filmLink(g.sport)); toast(t("filmFail")); }
 }
 function endPage(c, g, leave) {
   const a = h("input", { id: "na", maxlength: 20, value: g.a }), b = h("input", { id: "nb", maxlength: 20, value: g.b });
