@@ -1,5 +1,5 @@
 // The sports' own rules come from https://github.com/toomingsolutions/sport-scoring; here is how the site uses them.
-import { PRESETS, apply, display, endSet, init, setsWon, validate } from "sport-scoring";
+import { PERIOD_PRESETS, PRESETS, apply, display, endPeriod, endSet, init, initPeriods, score, setsWon, total, validate, validatePeriods } from "sport-scoring";
 
 const RULE_SET = { tennis: "tennis", padel: "padel", table_tennis: "table_tennis", badminton: "badminton", squash: "squash", volleyball: "volleyball", beachvolleyball: "beach_volleyball" };
 export const hasRules = (sport) => sport in RULE_SET;
@@ -47,5 +47,33 @@ export function checkState(sport, s) {
     if (validate({ sportType: "sets", ruleSet, rules, sets, points, tiebreak, matchWinner, endedEarly, server: null }) !== null) return null;
     const state = { ...init(ruleSet, { ...rules }), sets, points, tiebreak: !!tiebreak, matchWinner: matchWinner ?? null };
     return { ...summary(state), pts: shown(state) };
+  } catch { return null; }
+}
+
+// ---- sports played in periods ----
+const PERIOD_SPORT = { basketball: "basketball", soccer: "football", futsal: "futsal", floorball: "floorball", handball: "handball", ice_hockey: "ice_hockey" };
+export const hasPeriods = (sport) => sport in PERIOD_SPORT;
+export const periodRules = (sport) => PERIOD_PRESETS[PERIOD_SPORT[sport]];
+export const countsUp = (sport) => sport === "soccer";
+const SCORES = { h: ["home", 1], i: ["home", 2], j: ["home", 3], a: ["away", 1], b: ["away", 2], c: ["away", 3] };
+export const scoreMark = (side, value) => (side ? "abc" : "hij")[value - 1];
+
+export function playPeriods({ sport, per, points }) {
+  let state = initPeriods(PERIOD_SPORT[sport], per);
+  for (const p of points) state = (p === "|" ? endPeriod(state) : score(state, ...SCORES[p])).state;
+  return state;
+}
+export function addMark(game, mark) {
+  return game.points.length >= MAX_POINTS || playPeriods(game).over ? game.points : game.points + mark;
+}
+export function periodSummary(state) {
+  const [sa, sb] = total(state), begun = state.periods.filter(([x, y], i) => x || y || state.over || i < state.periods.length - 1);
+  return { sa, sb, sets: begun.length > 1 ? begun : null };
+}
+export function checkPeriods(sport, s) {
+  try {
+    if (!hasPeriods(sport) || s?.sport !== PERIOD_SPORT[sport] || validatePeriods(s) !== null || JSON.stringify(s.rules.values) !== JSON.stringify(periodRules(sport).values)) return null;
+    const sum = periodSummary(s);
+    return sum.sa <= 300 && sum.sb <= 300 ? { ...sum, pts: null } : null;
   } catch { return null; }
 }

@@ -12,7 +12,7 @@
   "dependencies": {
     "maplibre-gl": "^6.23.1",
     "qrcode-generator": "^2.0.4",
-    "sport-scoring": "https://codeload.github.com/toomingsolutions/sport-scoring/tar.gz/485d0bd0c00e69a70ae194e1be1e04c5e47211e2"
+    "sport-scoring": "https://codeload.github.com/toomingsolutions/sport-scoring/tar.gz/30edad1d4a0a6fba1af6013507604ca004a1236a"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

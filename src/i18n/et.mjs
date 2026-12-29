@@ -113,6 +113,17 @@ export default {
   setTo: "Sett kestab",
   upTo: (n) => `${n} punktini`,
   endSet: "Lõpeta sett",
+  fmtPeriods: "Perioodide ja kellaga",
+  periods: "Mitu perioodi?",
+  minutes: "Minuteid perioodis",
+  periodName: (n, of, overtime) => overtime ? `${n}. lisaaeg` : `${n}. ${of === 2 ? "poolaeg" : of === 4 ? "veerandaeg" : "periood"}`,
+  endPeriod: "Lõpeta periood",
+  timeUp: "Aeg on täis!",
+  startClock: "käivita kell",
+  stopClock: "peata kell",
+  label: "Väljaku või mängu märge",
+  labelHint: "näiteks Väljak 2",
+  wholeMap: "Kogu Eesti",
   source: "Lähtekood ja kaasalöömine",
   // [pealkiri / heading, tekst / text]
   about: [

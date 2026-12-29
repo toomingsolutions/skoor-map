@@ -1,8 +1,7 @@
-// How long an open page waits before it asks again, in seconds; null: not until somebody touches it.
-// Cloudflare's free plan allows 100,000 requests a day for the whole account, so a quiet page asks once a minute.
-export function pace({ page, liveHere, liveAnywhere, idleMinutes }) {
-  if (page === "busy") return null;
-  if (page === "court" && liveHere) return idleMinutes < 90 ? 10 : null; // watching needs no touching
-  if (idleMinutes >= 10) return null;
-  return page === "map" && liveAnywhere ? 30 : 60;
+// Whether an open page should hold a live connection. Not while keeping score, out of sight or forgotten; watching a live game needs no touching.
+export function wantsLive({ page, liveHere, idleMinutes }) {
+  if (page === "busy") return false;
+  return idleMinutes < (page === "court" && liveHere ? 120 : 10);
 }
+// Seconds until the next try after `failed` attempts in a row.
+export const retryAfter = (failed) => Math.min(60, 2 ** failed);

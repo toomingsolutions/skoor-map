@@ -2,9 +2,13 @@ import codes from "../data/live-codes.json";
 import noLive from "../data/no-live.json";
 import { plainNames } from "./names.mjs";
 import { SPORT_KEYS } from "./sports.mjs";
-import { checkState } from "./rules.mjs";
+import { checkClock } from "./clock.mjs";
+import { checkPeriods, checkState } from "./rules.mjs";
+import { LIVE_FOR, nowBody } from "./now.mjs";
 import { orLastGood } from "./stale.mjs";
 import { checkSuggestion, cleanText } from "./suggest.mjs";
+
+export { LiveHub } from "./hub.mjs";
 
 const COURTS = new Set(codes);
 const NO_LIVE = new Set(noLive); // schools: a live game shows when children are there
@@ -26,13 +30,14 @@ export function cleanName(v) {
 export function checkResult(b) {
   const a = cleanName(b?.a), c = cleanName(b?.b);
   const score = (n) => Number.isInteger(n) && n >= 0 && n <= 300;
-  if (!a || !c) return { error: "name" };
+  const label = b?.label ? cleanName(b.label) : null;
+  if (!a || !c || (b.label && !label)) return { error: "name" };
   if (!SPORT_KEYS.includes(b.sport)) return { error: "sport" };
-  const byRules = b.state ? checkState(b.sport, b.state) : null;
+  const byRules = b.state ? (b.state.periods ? checkPeriods : checkState)(b.sport, b.state) : null;
   if (b.state ? !byRules : !score(b.sa) || !score(b.sb)) return { error: "score" };
   if (typeof b.id !== "string" || !/^[0-9a-f-]{36}$/.test(b.id)) return { error: "id" };
   const { sa, sb, sets = null, pts = null } = byRules ?? b;
-  return { value: { id: b.id, sport: b.sport, a, b: c, sa, sb, sets: byRules && sets ? JSON.stringify(sets) : null, pts: byRules ? JSON.stringify(pts) : null } };
+  return { value: { id: b.id, sport: b.sport, label, a, b: c, sa, sb, sets: byRules && sets ? JSON.stringify(sets) : null, pts: byRules && pts ? JSON.stringify(pts) : null, clock: b.clock ? JSON.stringify(checkClock(b.clock)) : null } };
 }
 
 const dayOf = (ms) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Tallinn" }).format(ms);
@@ -50,25 +55,21 @@ async function active(env, ctx, request) {
   return res;
 }
 
-const LIVE_FOR = 5 * 60_000; // a game not heard from this long is over or in a pocket
 const LIVE_PER_COURT = 6;
 
 async function now(env, ctx, request) {
   const key = new Request(new URL("/api/now", request.url));
   const hit = await caches.default.match(key);
   if (hit) return hit;
-  const { body, stale } = await orLastGood(caches.default, request.url, (p) => ctx.waitUntil(p), async () => {
-  const [{ results }, played] = await env.DB.batch([
-    env.DB.prepare("SELECT court, ref, sport, a, b, sa, sb, sets, pts, masked FROM live WHERE at > ? ORDER BY at DESC LIMIT 200").bind(Date.now() - LIVE_FOR),
-    env.DB.prepare("SELECT n FROM counters WHERE name = 'played'"),
-  ]);
-  const live = results.map(({ masked, sets, pts, ...g }) => ({ ...g, ...(masked === 1 ? { a: null, b: null } : {}), sets: JSON.parse(sets), pts: JSON.parse(pts) }));
-  return { live, played: played.results[0].n };
-  }, (old) => ({ ...old, live: [] })); // an old score is worse than none
+  const { body, stale } = await orLastGood(caches.default, request.url, (p) => ctx.waitUntil(p), () => nowBody(env), (old) => ({ ...old, live: [] })); // an old score is worse than none
   const res = json(body, 200, stale ? "no-store" : "public, max-age=4");
   if (!stale) ctx.waitUntil(caches.default.put(key, res.clone()));
   return res;
 }
+
+const hub = (env) => env.HUB.get(env.HUB.idFromName("all"), { locationHint: "weur" });
+// Tells those who watch; a hub that does not answer must not fail the save.
+const tell = (env, ctx) => ctx.waitUntil(hub(env).changed().catch((e) => console.warn(JSON.stringify({ level: "warn", event: "hub_failed", message: String(e?.message) }))));
 
 async function showLive(env, code, body) {
   if (NO_LIVE.has(code)) return json({ error: "school" }, 403);
@@ -79,21 +80,21 @@ async function showLive(env, code, body) {
   const others = await env.DB.prepare("SELECT count(*) AS n FROM live WHERE court = ? AND at > ? AND id <> ?").bind(code, now - LIVE_FOR, v.id).first("n");
   if (others >= LIVE_PER_COURT) return json({ error: "busy" }, 429);
   await env.DB.prepare(
-    `INSERT INTO live (id, ref, court, sport, a, b, sa, sb, sets, pts, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (id) DO UPDATE SET sa = excluded.sa, sb = excluded.sb, sets = excluded.sets, pts = excluded.pts, at = excluded.at WHERE court = excluded.court`,
-  ).bind(v.id, crypto.randomUUID(), code, v.sport, v.a, v.b, v.sa, v.sb, v.sets, v.pts, now).run();
+    `INSERT INTO live (id, ref, court, sport, a, b, sa, sb, sets, pts, clock, label, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET sa = excluded.sa, sb = excluded.sb, sets = excluded.sets, pts = excluded.pts, clock = excluded.clock, at = excluded.at WHERE court = excluded.court`,
+  ).bind(v.id, crypto.randomUUID(), code, v.sport, v.a, v.b, v.sa, v.sb, v.sets, v.pts, v.clock, v.label, now).run();
   return json({ ok: true });
 }
 
 async function court(env, ctx, request, code) {
   const { body } = await orLastGood(caches.default, request.url, (p) => ctx.waitUntil(p), async () => {
   const { results } = await env.DB.prepare(
-    "SELECT ref, sport, a, b, sa, sb, sets, at, masked FROM results WHERE court = ? ORDER BY at DESC LIMIT 20",
+    "SELECT ref, sport, a, b, sa, sb, sets, label, at, masked FROM results WHERE court = ? ORDER BY at DESC LIMIT 20",
   ).bind(code).all();
   return {
     results: results.map((r) => ({
       ref: r.ref, sport: r.sport, sa: r.sa, sb: r.sb, sets: JSON.parse(r.sets), day: dayOf(r.at),
-      a: r.masked === 1 ? null : r.a, b: r.masked === 1 ? null : r.b,
+      label: r.masked === 1 ? null : r.label, a: r.masked === 1 ? null : r.a, b: r.masked === 1 ? null : r.b,
     })),
   };
   });
@@ -110,8 +111,8 @@ async function save(env, ctx, request, code, body) {
   // Names hidden during the live game stay hidden in its result, and its reports still count.
   const [r] = await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO results (id, court, sport, a, b, sa, sb, at, sets, masked, ref) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10, COALESCE((SELECT masked FROM live WHERE id = ?1), 0), COALESCE((SELECT ref FROM live WHERE id = ?1), ?9)) ON CONFLICT (id) DO NOTHING",
-    ).bind(v.id, code, v.sport, v.a, v.b, v.sa, v.sb, now, crypto.randomUUID(), v.sets),
+      "INSERT INTO results (id, court, sport, a, b, sa, sb, at, sets, label, masked, ref) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10, ?11, COALESCE((SELECT masked FROM live WHERE id = ?1), 0), COALESCE((SELECT ref FROM live WHERE id = ?1), ?9)) ON CONFLICT (id) DO NOTHING",
+    ).bind(v.id, code, v.sport, v.a, v.b, v.sa, v.sb, now, crypto.randomUUID(), v.sets, v.label),
     env.DB.prepare("DELETE FROM live WHERE id = ?").bind(v.id),
   ]);
   if (r.meta.changes) {
@@ -127,10 +128,10 @@ async function save(env, ctx, request, code, body) {
 const REPORTS_TO_HIDE = 2;
 async function report(env, code, ref, address) {
   if (typeof ref !== "string") return json({ error: "ref" }, 400);
-  const game = (await env.DB.prepare("SELECT a, b FROM results WHERE ref = ? AND court = ?").bind(ref, code).first())
-    ?? (await env.DB.prepare("SELECT a, b FROM live WHERE court = ? AND ref = ?").bind(code, ref).first());
+  const game = (await env.DB.prepare("SELECT a, b, label FROM results WHERE ref = ? AND court = ?").bind(ref, code).first())
+    ?? (await env.DB.prepare("SELECT a, b, label FROM live WHERE court = ? AND ref = ?").bind(code, ref).first());
   if (!game) return json({ error: "not_found" }, 404);
-  if (plainNames(game.a, game.b)) return json({ ok: true });
+  if (!game.label && plainNames(game.a, game.b)) return json({ ok: true });
   const bytes = (t) => new TextEncoder().encode(t);
   const secret = await env.DB.prepare("SELECT value FROM secrets WHERE name = 'reports'").first("value");
   const key = await crypto.subtle.importKey("raw", bytes(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -174,8 +175,19 @@ async function suggest(env, body, code) {
 }
 
 async function api(request, env, ctx) {
+  const res = await answer(request, env, ctx);
+  if (request.method === "POST" && res.ok && !new URL(request.url).pathname.endsWith("/suggest")) tell(env, ctx);
+  return res;
+}
+
+async function answer(request, env, ctx) {
   const { pathname, origin } = new URL(request.url);
   if (pathname === "/api/active" && request.method === "GET") return active(env, ctx, request);
+  if (pathname === "/api/ws") {
+    if (request.headers.get("upgrade") !== "websocket" || request.headers.get("origin") !== origin) return json({ error: "origin" }, 403);
+    const { success } = await env.LIVE.limit({ key: `ws ${request.headers.get("cf-connecting-ip") ?? "local"}` });
+    return success ? hub(env).fetch(request) : json({ error: "slow_down" }, 429);
+  }
   if (pathname === "/api/now" && request.method === "GET") return now(env, ctx, request);
   // Only the number: .github/workflows/suggestions.yml opens an issue from it.
   if (pathname === "/api/waiting" && request.method === "GET")

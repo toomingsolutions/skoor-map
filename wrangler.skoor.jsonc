@@ -14,6 +14,8 @@
     "run_worker_first": ["/api/*"]
   },
   "d1_databases": [{ "binding": "DB", "database_name": "skoor-courts", "database_id": "3531cdba-f0e9-4178-a4b4-aca3e2a82cb1" }],
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "LiveHub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiveHub"] }],
   "ratelimits": [{ "name": "WRITES", "namespace_id": "8841", "simple": { "limit": 12, "period": 60 } }, { "name": "LIVE", "namespace_id": "8842", "simple": { "limit": 60, "period": 60 } }],
   "triggers": { "crons": ["17 2 * * *"] },
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
