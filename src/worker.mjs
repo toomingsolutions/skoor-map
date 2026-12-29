@@ -1,3 +1,4 @@
+import aliases from "../data/aliases.json";
 import codes from "../data/live-codes.json";
 import noLive from "../data/no-live.json";
 import { plainNames } from "./names.mjs";
@@ -195,6 +196,7 @@ async function answer(request, env, ctx) {
       "SELECT (SELECT count(*) FROM suggestions) + (SELECT count(DISTINCT p.ref) FROM reports p JOIN results r ON r.ref = p.ref) AS n",
     ).first("n") }, 200, "public, max-age=60");
   const m = pathname === "/api/suggest" ? [null, null, "suggest"] : /^\/api\/court\/([2-9A-Z]{4})(?:\/(result|suggest|report|live|end|hide|remove))?$/.exec(pathname);
+  if (m?.[1] && aliases[m[1]]) m[1] = aliases[m[1]]; // a sign may carry the code of a court that was listed twice
   if (!m || (m[1] !== null && !COURTS.has(m[1]))) return json({ error: "not_found" }, 404);
   const [, code, action] = m;
   if (!action) return request.method === "GET" ? court(env, ctx, request, code) : json({ error: "method" }, 405);

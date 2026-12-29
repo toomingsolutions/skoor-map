@@ -3,7 +3,8 @@ import qrcode from "qrcode-generator";
 import { period } from "sport-scoring";
 import en from "./i18n/en.mjs";
 import et from "./i18n/et.mjs";
-import { HALL, SCHOOL, flagsOf, withRegister } from "./flags.mjs";
+import { allCourts, neighbours } from "./courts.mjs";
+import { HALL, SCHOOL, flagsOf } from "./flags.mjs";
 import { plainNames } from "./names.mjs";
 import { retryAfter, wantsLive } from "./pace.mjs";
 import { face, isUp, newClock, played, startStop } from "./clock.mjs";
@@ -32,7 +33,7 @@ function h(tag, props = {}, ...kids) {
 let toastTimer;
 function toast(msg) { $("toast").textContent = msg; $("toast").classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("on"), 4500); }
 
-let hasRegister = false, courts = [], byCode = new Map(), activity = new Map(), filter = -1, map, seq = 0;
+let hasRegister = false, aliases = {}, courts = [], byCode = new Map(), activity = new Map(), filter = -1, map, seq = 0;
 const title = (c) => c[4] || `${c[3].slice(0, 2).map(sportName).join(" / ")}, ${c[5]}`;
 
 // ---------- live games (only those whose players switched it on)
@@ -200,7 +201,8 @@ function route() {
   document.title = SITE.name;
   const m = /^\/v\/([0-9a-z]{4})(\/silt|\/m)?(?:\/([0-9a-f]{8}))?\/?$/i.exec(location.pathname);
   if (m) {
-    const c = byCode.get(m[1].toUpperCase());
+    const asked = m[1].toUpperCase(), c = byCode.get(aliases[asked] ?? asked);
+    if (c && c[0] !== asked) history.replaceState(null, "", location.pathname.replace(m[1], c[0]));
     if (!c) { toast(t("gone404")); $("panel").hidden = $("full").hidden = true; return; }
     document.title = `${title(c)} · ${SITE.name}`;
     if (m[2] === "/silt") return signPage(c);
@@ -287,7 +289,6 @@ function aimed() {
   const a = $("aim").getBoundingClientRect(), p = map.unproject([a.left + a.width / 2, a.top + a.height / 2]);
   return { lat: p.lat, lon: p.lng };
 }
-const metres = (a, c) => Math.hypot((a.lat - c[1]) * 111_320, (a.lon - c[2]) * 111_320 * Math.cos((c[1] * Math.PI) / 180));
 async function send(e, code, body, back) {
   e.preventDefault();
   const b = e.currentTarget.querySelector(".main"); b.disabled = true;
@@ -315,7 +316,8 @@ function addPage() {
     if (!at) return toast(t("zoom"));
     if (!chosen.size) return toast(t("pick"));
     if (hall && !name.value.trim()) return toast(t("needName"));
-    if (courts.some((c) => c[3].some((i) => chosen.has(i)) && metres(at, c) < 25) && !confirm(t("nearDup"))) return;
+    const close = neighbours(courts, ["", at.lat, at.lon, [...chosen], "", "", hall ? HALL : 0]);
+    if (close.length && !confirm(t("nearDup")(close.slice(0, 4).map(title).join("\n")))) return;
     send(e, null, { kind: "add", hall, ...at, sports: [...chosen], name: name.value.trim(), note: note.value.trim() }, "/");
   } }, h("label", {}, t("type")), h("div", { class: "row" }, type(false, t("typeOut")), type(true, t("typeHall"))), h("label", {}, t("allSports")), picker, nameLabel, name, h("label", { for: "no" }, `${t("note")} (${t("optional")})`), note, h("p", { class: "small soft" }, t("noteHint")), h("button", { class: "main" }, t("send"))));
   $("panel").classList.add("low");
@@ -546,6 +548,7 @@ addEventListener("popstate", route);
 const [list, register] = await Promise.all([fetch("/courts.json").then((r) => r.json()),
   // Not every copy of the site has it: then the answer is the page itself, not JSON.
   fetch("/register.json").then((r) => (r.ok && /json/.test(r.headers.get("content-type")) ? r.json() : null)).catch(() => null)]);
-courts = withRegister(list.courts, register); hasRegister = !!register; byCode = new Map(courts.map((c) => [c[0], c]));
+const everything = allCourts(list.courts, register);
+courts = everything.courts; aliases = everything.aliases; hasRegister = !!register; byCode = new Map(courts.map((c) => [c[0], c]));
 drawTop(); startMap(); route();
 pollActive();

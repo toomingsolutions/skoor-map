@@ -12,7 +12,8 @@ each against a map or the owner, and never copy a note into an issue or a commit
 
     D1 "SELECT * FROM suggestions ORDER BY at LIMIT 50"
 
-Put what is right into `data/edits.json` (format: `applyEdits` in `scripts/courts.mjs`; an added court takes the suggestion's id), run
+Put what is right into `data/edits.json` (format: `applyEdits` in `scripts/courts.mjs`; an added court takes the suggestion's id;
+the build refuses one within 60 m of a similar court until `"separate": true` says that somebody checked), run
 `node scripts/apply-edits.mjs && npm test`, open a pull request, deploy, then delete the handled rows by id.
 
 ## Reported games

@@ -65,7 +65,7 @@ export default {
   note: "Lisainfo",
   noteHint: "Ära kirjuta siia isikuandmeid.",
   send: "Saada",
-  nearDup: "Siin lähedal on sama spordiala väljak juba kaardil. Kas saadad ikka?",
+  nearDup: (list) => `Siin lähedal on kaardil juba:\n${list}\n\nKas sinu väljak on mõni teine?`,
   fill: "Palun täida väli.",
   sendFail: "Saatmine ei õnnestunud. Proovi uuesti.",
   thanks: "Aitäh! Vaatame ettepaneku üle.",

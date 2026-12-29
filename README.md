@@ -31,6 +31,8 @@ You can also [host your own copy](docs/self-hosting.md), for your town or countr
 ## Rules the code keeps
 
 - **A court's code is printed on signs: it is never changed or reused.** `data/codes.json` remembers them all.
+- **No court twice, no two courts with one name.** `src/courts.mjs` merges doubles (both codes go on working) and tells shared names apart; the build
+  stops if anything is left.
 - **Little is stored:** the court, sport, score, time and the names people typed. Others see only the date; results are deleted after 90 days.
 - **A game is live only if its players switch it on,** game by game, off by default: a live game shows where people, perhaps children, are right now.
 - **No title for a winner:** courts are shared by several sports and split into smaller ones. The court gets a level instead.
