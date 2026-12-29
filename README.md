@@ -21,6 +21,7 @@ You can also [host your own copy](docs/self-hosting.md), for your town or countr
 |---|---|
 | `src/app.mjs`, `public/` | The page: map, court pages, keeping score, QR signs |
 | `src/worker.mjs` | The API, a Cloudflare Worker with a D1 (SQLite) database |
+| `src/hub.mjs` | Live scores: one Durable Object that tells everybody who watches |
 | `src/rules.mjs` | Scoring by the sport's own rules, from [sport-scoring](https://github.com/toomingsolutions/sport-scoring) |
 | `src/i18n/` | Every text, one file per language |
 | `src/site.mjs` | Name, address, contact and area of the site |

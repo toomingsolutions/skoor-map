@@ -9,8 +9,9 @@ import en from "../src/i18n/en.mjs";
 import et from "../src/i18n/et.mjs";
 import { HALL, SCHOOL, flagsOf, withRegister } from "../src/flags.mjs";
 import { plainNames } from "../src/names.mjs";
-import { addRally, checkState, replay, setPoints, summary, tapValues } from "../src/rules.mjs";
-import { pace } from "../src/pace.mjs";
+import { checkClock, clockNow, face, newClock, played, startStop } from "../src/clock.mjs";
+import { addMark, addRally, checkPeriods, checkState, periodSummary, playPeriods, replay, setPoints, summary, tapValues } from "../src/rules.mjs";
+import { retryAfter, wantsLive } from "../src/pace.mjs";
 import { orLastGood } from "../src/stale.mjs";
 import { SITE } from "../src/site.mjs";
 import { SPORT_KEYS } from "../src/sports.mjs";
@@ -86,13 +87,10 @@ test("a hall needs a name", () => {
   assert.equal(checkSuggestion(b, null).error, "empty");
   assert.equal(checkSuggestion({ ...b, name: "Paide võimla" }, null).value.hall, 1);
 });
-test("an open page asks rarely, and a forgotten one not at all", () => {
-  const quiet = { liveHere: false, liveAnywhere: false, idleMinutes: 0 };
-  assert.equal(pace({ ...quiet, page: "map" }), 60);
-  assert.equal(pace({ ...quiet, page: "court" }), 60);
-  assert.equal(pace({ ...quiet, page: "court", liveHere: true, liveAnywhere: true, idleMinutes: 45 }), 10);
-  assert.equal(pace({ ...quiet, page: "map", idleMinutes: 11 }), null);
-  assert.equal(pace({ ...quiet, page: "busy", liveHere: true }), null);
+test("who holds a live connection", () => {
+  assert.ok(wantsLive({ page: "map", idleMinutes: 0 }) && wantsLive({ page: "court", liveHere: true, idleMinutes: 45 }));
+  assert.ok(!wantsLive({ page: "map", idleMinutes: 11 }) && !wantsLive({ page: "court", liveHere: false, idleMinutes: 11 }) && !wantsLive({ page: "busy", liveHere: true, idleMinutes: 0 }));
+  assert.deepEqual([1, 3, 9].map(retryAfter), [2, 8, 60]);
 });
 test("when the database fails, the last good answer is given; without one the error stays", async () => {
   const kept = new Map(), store = { put: async (k, v) => { kept.set(k.url, v); }, match: async (k) => kept.get(k.url)?.clone() };
@@ -130,4 +128,26 @@ test("the server believes only a possible score, and works out the result itself
   assert.equal(checkState("tennis", st), null);
   assert.equal(checkState("soccer", st), null);
   for (const bad of [{}, { ...st, sets: "x" }, { ...st, rules: { bestOf: 99 } }, { ...st, points: null }]) assert.equal(checkState("table_tennis", bad), null);
+});
+test("periods: points of one to three, a new quarter, the total and the server's check", () => {
+  const g = { sport: "basketball", per: { periods: 4, minutes: 10 }, points: "" };
+  for (const m of "jb|ha") g.points = addMark(g, m);
+  const st = playPeriods(g);
+  assert.deepEqual(st.periods, [[3, 2], [1, 1]]);
+  assert.deepEqual(periodSummary(st), { sa: 4, sb: 3, sets: [[3, 2], [1, 1]] });
+  assert.deepEqual(checkPeriods("basketball", JSON.parse(JSON.stringify(st))), { sa: 4, sb: 3, sets: [[3, 2], [1, 1]], pts: null });
+  assert.equal(checkPeriods("soccer", st), null);
+  assert.equal(checkPeriods("basketball", { ...st, over: true }), null);
+  assert.equal(checkPeriods("basketball", { ...st, rules: { ...st.rules, values: [1, 9] } }), null);
+  const f = { sport: "soccer", per: { periods: 2, minutes: 5 }, points: "h|" }; assert.equal(playPeriods({ ...f, points: "h|a|" }).over, true);
+  assert.equal(addMark({ ...f, points: "h|a|" }, "h"), "h|a|");
+});
+test("the clock keeps time across a pause and a sleeping page", () => {
+  let c = startStop(newClock(), 1000); assert.equal(played(c, 61_000), 60_000);
+  c = startStop(c, 61_000); assert.equal(played(c, 999_000), 60_000);
+  c = startStop(c, 100_000); assert.equal(played(c, 130_000), 90_000);
+  assert.equal(face(90_000, 10, false), "8:30"); assert.equal(face(700_000, 10, false), "0:00"); assert.equal(face(2_710_000, 45, true), "45:10");
+  const k = { n: 2, of: 4, minutes: 10, ms: 5000, overtime: false, up: false, runs: true };
+  assert.deepEqual(checkClock(k), k); assert.equal(clockNow(k, 1000, 4000).ms, 8000); assert.equal(clockNow({ ...k, runs: false }, 1000, 4000).ms, 5000);
+  for (const bad of [null, {}, { ...k, ms: -1 }, { ...k, minutes: 1e9 }, { ...k, n: "<b>" }]) assert.equal(checkClock(bad), null);
 });

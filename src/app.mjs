@@ -1,11 +1,13 @@
 import * as maplibre from "/vendor/maplibre-gl.mjs";
 import qrcode from "qrcode-generator";
+import { period } from "sport-scoring";
 import en from "./i18n/en.mjs";
 import et from "./i18n/et.mjs";
 import { HALL, SCHOOL, flagsOf, withRegister } from "./flags.mjs";
 import { plainNames } from "./names.mjs";
-import { pace } from "./pace.mjs";
-import { addRally, hasRules, replay, setPoints, shown, summary, tapValues } from "./rules.mjs";
+import { retryAfter, wantsLive } from "./pace.mjs";
+import { face, isUp, newClock, played, startStop } from "./clock.mjs";
+import { addMark, addRally, countsUp, hasPeriods, hasRules, periodRules, periodSummary, playPeriods, replay, scoreMark, setPoints, shown, summary, tapValues } from "./rules.mjs";
 import { SITE } from "./site.mjs";
 import { SPORTS } from "./sports.mjs";
 import { addPoint, level } from "./game.mjs";
@@ -39,16 +41,20 @@ async function pollLive() {
   try {
     const x = await fetch("/api/now", { cache: "no-store" });
     if (!x.ok) return;
-    const { live: next, played } = await x.json();
+    takeNow(await x.json());
+  } catch { /* offline: try again later */ }
+}
+function takeNow({ live, played }) {
+    const got = Date.now(), next = live.map((g) => ({ ...g, until: got + 300_000 - (g.age ?? 0) }));
     if (playedSeen !== null && played !== playedSeen) pollActive();
     playedSeen = played;
-    const changed = JSON.stringify(next) !== JSON.stringify(liveGames);
     liveGames = next;
-    if (!changed) return;
-    map?.getSource("live")?.setData(liveGeo());
-    drawTally();
-    dispatchEvent(new Event("live"));
-  } catch { /* offline: try again later */ }
+    showLiveGames();
+}
+function showLiveGames() {
+  map?.getSource("live")?.setData(liveGeo());
+  drawTally();
+  dispatchEvent(new Event("live"));
 }
 const fetchActive = () => fetch("/api/active", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject(new Error("active"))));
 const setActivity = (rows) => { activity = new Map(rows.map(([code, matches, sign, hidden]) => [code, { matches, sign, hidden }])); };
@@ -66,17 +72,27 @@ async function pollActive() {
   } catch { /* offline: try again later */ }
 }
 const liveGeo = () => ({ type: "FeatureCollection", features: [...new Set(liveGames.map((g) => g.court))].map((k) => byCode.get(k)).filter(Boolean).map((c) => ({ type: "Feature", geometry: { type: "Point", coordinates: [c[2], c[1]] }, properties: { code: c[0] } })) });
-let touched = Date.now(), asked = 0, asking = false;
-const pageKind = () => (document.hidden || !courts.length || /\/(m|silt)$/.test(location.pathname) ? "busy" : location.pathname.startsWith("/v/") ? "court" : "map");
-async function maybeAsk() {
-  if (asking) return;
-  const page = pageKind(), code = location.pathname.slice(3, 7).toUpperCase();
-  const wait = pace({ page, liveHere: liveGames.some((g) => g.court === code), liveAnywhere: liveGames.length > 0, idleMinutes: (Date.now() - touched) / 60_000 });
-  if (wait === null || Date.now() - asked < wait * 1000) return;
-  await askNow();
+let touched = Date.now(), asked = 0, socket = null, failed = 0, tryAt = 0;
+const pageKind = () => (document.hidden || !courts.length || /\/(m|silt)(\/|$)/.test(location.pathname) ? "busy" : location.pathname.startsWith("/v/") ? "court" : "map");
+async function askNow() { asked = Date.now(); await pollLive(); }
+function connect() {
+  const ws = socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ws`);
+  ws.heard = Date.now();
+  ws.onmessage = (e) => { ws.heard = Date.now(); if (e.data === "pong") return; failed = 0; asked = Date.now(); takeNow(JSON.parse(e.data)); };
+  ws.onclose = () => { if (socket !== ws) return; socket = null; tryAt = Date.now() + retryAfter(++failed) * 1000; };
 }
-async function askNow() { asking = true; asked = Date.now(); await pollLive(); asking = false; }
-setInterval(maybeAsk, 1000);
+function hangUp() { const ws = socket; socket = null; ws?.close(); }
+setInterval(() => {
+  const now = Date.now(), code = location.pathname.slice(3, 7).toUpperCase();
+  const wants = wantsLive({ page: pageKind(), liveHere: liveGames.some((g) => g.court === code), idleMinutes: (now - touched) / 60_000 });
+  if (!wants) { if (socket) hangUp(); return; }
+  if (!socket && now >= tryAt) connect();
+  else if (socket?.readyState === 1 && now - socket.heard > 30_000 && !(socket.pinged > socket.heard)) { socket.pinged = now; socket.send("ping"); }
+  else if (socket && now - socket.heard > 45_000) { hangUp(); tryAt = 0; }
+  // No connection to be had (some networks refuse them): ask once a minute instead.
+  if (failed > 2 && now - asked > 60_000) askNow();
+  if (liveGames.some((g) => g.until < now)) { liveGames = liveGames.filter((g) => g.until >= now); showLiveGames(); }
+}, 1000);
 for (const e of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(e, () => { touched = Date.now(); }, { passive: true, capture: true });
 
 // ---------- map
@@ -89,11 +105,19 @@ const geo = () => ({
 });
 const refresh = () => map?.getSource("courts")?.setData(geo());
 
+const WHOLE = { padding: { top: 120, bottom: 20, left: 10, right: 10 } };
+function wholeMap() {
+  go("/");
+  map?.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+  map?.fitBounds([[SITE.area.west, SITE.area.south], [SITE.area.east, SITE.area.north]], WHOLE);
+}
+const drawWhole = () => { const e = $("whole"); if (e) e.hidden = !map || map.getZoom() < 8.5; };
 function startMap() {
   try {
-    map = new maplibre.Map({ container: "map", style: "https://tiles.openfreemap.org/styles/positron", bounds: [[SITE.area.west, SITE.area.south], [SITE.area.east, SITE.area.north]], fitBoundsOptions: { padding: { top: 120, bottom: 20, left: 10, right: 10 } }, maxBounds: [[SITE.area.west - 5, SITE.area.south - 1.6], [SITE.area.east + 5, SITE.area.north + 1.6]], attributionControl: { compact: true, ...(hasRegister ? { customAttribution: '<a href="https://www.spordiregister.ee/opendata/" target="_blank" rel="noopener">Eesti spordiregister</a> (CC BY 4.0, muudetud)' } : {}) }, dragRotate: false, pitchWithRotate: false });
+    map = new maplibre.Map({ container: "map", style: "https://tiles.openfreemap.org/styles/positron", bounds: [[SITE.area.west, SITE.area.south], [SITE.area.east, SITE.area.north]], fitBoundsOptions: WHOLE, maxBounds: [[SITE.area.west - 5, SITE.area.south - 1.6], [SITE.area.east + 5, SITE.area.north + 1.6]], attributionControl: { compact: true, ...(hasRegister ? { customAttribution: '<a href="https://www.spordiregister.ee/opendata/" target="_blank" rel="noopener">Eesti spordiregister</a> (CC BY 4.0, muudetud)' } : {}) }, dragRotate: false, pitchWithRotate: false });
   } catch { toast(t("noMap")); return; }
   map.touchZoomRotate.disableRotation();
+  map.on("zoomend", drawWhole);
   map.on("load", () => {
     labels();
     map.addSource("courts", { type: "geojson", data: geo(), cluster: true, clusterRadius: 48, clusterMaxZoom: 13, clusterProperties: { lit: ["+", ["get", "lit"]] } });
@@ -142,12 +166,13 @@ function drawTop() {
       h("button", { onclick: () => { lang = lang === "et" ? "en" : "et"; mem.set("lang", lang); drawTop(); if (map?.isStyleLoaded()) labels(); route(); } }, lang === "et" ? "EN" : "ET"),
       h("button", { class: "near", onclick: near }, t("near"))),
     h("div", { class: "chips" }, chip(-1, t("all")), courts.some((c) => flagsOf(c) & HALL) && chip(-2, t("halls")), SPORTS.map((_, i) => i).filter((i) => counts[i] > 5 && SPORTS[i][0] !== "other").sort((a, b) => counts[b] - counts[a]).map((i) => chip(i, sportName(i)))),
-    h("div", { class: "under" }, h("div", { class: "tally", id: "livetally", hidden: true }), h("div", { class: "tally", id: "playedtally" }, playedText()), h("button", { class: "tally add", onclick: () => go("/lisa") }, t("add"))),
+    h("div", { class: "under" }, h("button", { class: "tally whole", id: "whole", hidden: true, onclick: wholeMap }, `⤢ ${t("wholeMap")}`), h("div", { class: "tally", id: "livetally", hidden: true }), h("div", { class: "tally", id: "playedtally" }, playedText()), h("button", { class: "tally add", onclick: () => go("/lisa") }, t("add"))),
   );
   drawTally();
 }
 const playedText = () => `🏆 ${t("lit")([...activity.values()].filter((a) => a.matches).length, courts.length)}${myCourts().length ? ` · ${t("mine")(myCourts().length)}` : ""}`;
 function drawTally() {
+  drawWhole();
   if ($("playedtally")) $("playedtally").textContent = playedText();
   const e = $("livetally");
   if (e) { e.hidden = !liveGames.length; e.replaceChildren(h("span", { class: "dot" }), ` ${t("liveCount")(liveGames.length)}`); }
@@ -164,22 +189,27 @@ async function post(code, action, body) {
 // Games saved on this phone, public name (ref) to secret (id): the secret lets it hide or delete them.
 function ownGames() { try { const g = JSON.parse(mem.get("own")); return g && typeof g === "object" ? g : {}; } catch { return {}; } }
 function setOwn(ref, id) { const g = ownGames(); delete g[ref]; if (id) g[ref] = id; mem.set("own", JSON.stringify(Object.fromEntries(Object.entries(g).slice(-200)))); }
-const reportButton = (c, g) => g.a !== null && g.ref && !plainNames(g.a, g.b) && h("button", { onclick: async () => { if (!confirm(t("reportAsk"))) return; try { await post(c[0], "report", { ref: g.ref }); toast(t("reported")); } catch { toast(t("slow")); } } }, t("report"));
+const reportButton = (c, g) => g.a !== null && g.ref && (g.label || !plainNames(g.a, g.b)) && h("button", { onclick: async () => { if (!confirm(t("reportAsk"))) return; try { await post(c[0], "report", { ref: g.ref }); toast(t("reported")); } catch { toast(t("slow")); } } }, t("report"));
 const show = (...kids) => { $("full").hidden = true; $("panel").hidden = false; $("panel").classList.remove("low"); $("panel").replaceChildren(...kids.filter(Boolean)); $("panel").scrollTop = 0; };
-const sheet = (...kids) => { $("panel").hidden = true; $("full").hidden = false; $("full").replaceChildren(h("div", { class: "sheet" }, h("div", {}, ...kids))); };
+const sheet = (...kids) => { $("panel").hidden = true; $("full").hidden = false; $("full").replaceChildren(h("div", { class: "sheet" }, h("div", {}, ...kids.filter(Boolean)))); };
 const head = (text, sub, close) => h("div", { class: "head" }, h("div", {}, h("h1", {}, text), sub && h("p", { class: "soft" }, sub)), h("button", { class: "x noprint", "aria-label": t("close"), onclick: close }, "✕"));
 
 function route() {
   seq++;
   $("aim").hidden = true;
   document.title = SITE.name;
-  const m = /^\/v\/([0-9a-z]{4})(\/silt|\/m)?\/?$/i.exec(location.pathname);
+  const m = /^\/v\/([0-9a-z]{4})(\/silt|\/m)?(?:\/([0-9a-f]{8}))?\/?$/i.exec(location.pathname);
   if (m) {
     const c = byCode.get(m[1].toUpperCase());
     if (!c) { toast(t("gone404")); $("panel").hidden = $("full").hidden = true; return; }
     document.title = `${title(c)} · ${SITE.name}`;
     if (m[2] === "/silt") return signPage(c);
-    if (m[2] === "/m") return playPage(c);
+    if (m[2] === "/m") {
+      const g = m[3] && loadGames(c[0]).find((x) => x.id.startsWith(m[3]));
+      if (g) return scorePage(c, g);
+      if (m[3]) return go(`/v/${c[0]}`);
+      return playPage(c);
+    }
     return courtPage(c);
   }
   if (location.pathname === "/lisa") return addPage();
@@ -199,15 +229,16 @@ async function courtPage(c) {
     const games = liveGames.filter((g) => g.court === c[0]), refs = games.map((g) => g.ref).join();
     if (playing && refs !== playing) { removeEventListener("live", drawNow); if (!games.length || refs.length < playing.length) return route(); }
     playing = refs;
-    now.replaceChildren(...games.map((g) => h("div", { class: "livebox" }, h("div", { class: "small" }, h("span", { class: "dot" }), ` ${t("liveNow")} · ${sportName(sportIdx(g.sport))}`),
+    now.replaceChildren(...games.map((g) => h("div", { class: "livebox" }, h("div", { class: "small" }, h("span", { class: "dot" }), ` ${g.label ? `${g.label} · ` : ""}${t("liveNow")} · ${sportName(sportIdx(g.sport))}`, g.clock && [" · ", liveClock(g.clock)]),
       h("div", { class: "line" }, h("span", {}, g.a ?? t("anon")), h("b", {}, (g.pts ?? [g.sa, g.sb]).join(" : ")), h("span", {}, g.b ?? t("anon"))),
       h("div", { class: "meta" }, setsText(g.sets) || (g.pts && g.pts[0] !== String(g.sa) ? `${g.sa}:${g.sb}` : ""), reportButton(c, g)))));
   };
   addEventListener("live", drawNow);
-  const game = loadGame(c[0]);
+  const unfinished = loadGames(c[0]);
   show(
     head(title(c), [...c[3].map(sportName), c[5]].join(" · "), () => go("/")),
-    h("button", { class: "main", onclick: () => go(`/v/${c[0]}/m`) }, game ? `${t("resume")} · ${game.sa}:${game.sb}` : t("play")),
+    h("button", { class: "main", onclick: () => go(`/v/${c[0]}/m`) }, t("play")),
+    unfinished.length ? h("div", { class: "unfinished" }, unfinished.map((g) => h("button", { class: "second", onclick: () => go(gamePath(c[0], g)) }, `${t("resume")} · ${g.label ? `${g.label} · ` : ""}${g.a} ${g.sa}:${g.sb} ${g.b}`))) : null,
     h("div", { class: "row" },
       h("a", { class: "second", href: `https://www.google.com/maps/dir/?api=1&destination=${c[1]},${c[2]}`, target: "_blank", rel: "noopener" }, t("dir")),
       h("a", { class: "second", href: "https://easysportstream.com/", target: "_blank", rel: "noopener" }, t("film"))),
@@ -218,7 +249,6 @@ async function courtPage(c) {
     h("div", { class: "row", style: "justify-content:space-between;margin-top:12px" }, h("button", { class: "link", onclick: () => wrongPage(c) }, t("wrong")), h("button", { class: "link", onclick: () => go(`/v/${c[0]}/silt`) }, `${t("qr")} ${c[0]}`)),
   );
   drawNow();
-  if (Date.now() - asked > 5000) askNow();
   const wide = innerWidth >= 760;
   map?.easeTo({ center: [c[2], c[1]], zoom: Math.max(map.getZoom(), 15), padding: wide ? { left: 420, top: 0, right: 0, bottom: 0 } : { bottom: innerHeight * 0.5, top: 90, left: 0, right: 0 } });
   const ownAction = async (r, action, ask, said) => {
@@ -240,8 +270,8 @@ async function courtPage(c) {
       h("h2", {}, t("results")),
       h("ul", { class: "res" }, results.map((r) => h("li", {},
         h("div", { class: "line" }, h("span", { class: r.sa > r.sb ? "win" : "" }, r.a ?? t("anon")), h("b", {}, `${r.sa} : ${r.sb}`), h("span", { class: r.sb > r.sa ? "win" : "" }, r.b ?? t("anon"))),
-        h("div", { class: "meta" }, `${sportName(sportIdx(r.sport))} · ${r.day.split("-").reverse().join(".")}${r.sets ? ` · ${setsText(r.sets)}` : ""}`, ownGames()[r.ref] ? h("span", {},
-          r.a !== null && !plainNames(r.a, r.b) && h("button", { onclick: () => ownAction(r, "hide", "hideAsk", "hidden") }, t("hide")), " ",
+        h("div", { class: "meta" }, `${r.label ? `${r.label} · ` : ""}${sportName(sportIdx(r.sport))} · ${r.day.split("-").reverse().join(".")}${r.sets ? ` · ${setsText(r.sets)}` : ""}`, ownGames()[r.ref] ? h("span", {},
+          r.a !== null && (r.label || !plainNames(r.a, r.b)) && h("button", { onclick: () => ownAction(r, "hide", "hideAsk", "hidden") }, t("hide")), " ",
           h("button", { onclick: () => ownAction(r, "remove", "removeAsk", "removed") }, t("remove"))) : reportButton(c, r))))),
     );
   } catch { if (mine === seq) list.replaceChildren(h("p", { class: "soft" }, t("loadFail"))); }
@@ -327,8 +357,21 @@ function signPage(c) {
 }
 
 // ---------- playing: the match lives on this phone until it is saved
-const gameKey = (code) => `game:${code}`;
-function loadGame(code) { try { const g = JSON.parse(mem.get(gameKey(code))); return g?.id && Date.now() - g.t < 12 * 3600e3 ? g : null; } catch { return null; } }
+const gameKey = (code, g) => `game:${code}:${g.id}`;
+const gamePath = (code, g) => `/v/${code}/m/${g.id.slice(0, 8)}`;
+// Every unfinished game of this court on this phone, the newest first.
+function loadGames(code) {
+  const out = [];
+  try {
+    const old = localStorage.getItem(`game:${code}`); // until 29 December 2026 there was one per court
+    if (old) { const g = JSON.parse(old); if (g?.id) localStorage.setItem(gameKey(code, g), old); localStorage.removeItem(`game:${code}`); }
+    for (const k of Object.keys(localStorage)) if (k.startsWith(`game:${code}:`)) {
+      const g = JSON.parse(localStorage.getItem(k));
+      if (g?.id && Date.now() - g.t < 12 * 3600e3) out.push(g); else localStorage.removeItem(k);
+    }
+  } catch { /* private mode, or a broken entry */ }
+  return out.sort((x, y) => y.t - x.t);
+}
 let lock;
 // Sends the newest score of a live game, one request at a time.
 let sending = false, again = null, inFlight = Promise.resolve();
@@ -338,7 +381,15 @@ async function endLive(c, g) {
   await inFlight;
   await post(c[0], "end", { id: g.id });
 }
-const wire = (g) => ({ id: g.id, sport: g.sport, a: g.a, b: g.b, sa: g.sa, sb: g.sb, ...(g.bestOf ? { state: replay(g) } : {}) });
+const wire = (g) => ({ id: g.id, sport: g.sport, a: g.a, b: g.b, sa: g.sa, sb: g.sb, ...(g.label ? { label: g.label } : {}), ...(g.bestOf ? { state: replay(g) } : g.per ? { state: playPeriods(g), clock: clockOf(g) } : {}) });
+function clockOf(g) {
+  const st = playPeriods(g), p = period(st);
+  return { n: p.n, overtime: p.overtime, of: st.rules.periods, minutes: p.overtime ? st.rules.overtimeMinutes : st.rules.minutes, ms: Math.min(10_800_000, Math.round(played(g.clock, Date.now()))), up: countsUp(g.sport), runs: g.clock.since !== null };
+}
+// Clocks of games being watched go on by themselves between two answers.
+const liveClock = (k) => { const e = h("span", { class: "liveclock" }); e.clock = { ...k, got: Date.now() }; tick(e); return e; };
+function tick(e) { const k = e.clock, ms = k.runs ? k.ms + Date.now() - k.got : k.ms; e.textContent = `${t("periodName")(k.n, k.of, k.overtime)} ${face(ms, k.minutes, k.up)}${k.runs ? "" : " ⏸"}`; }
+setInterval(() => document.querySelectorAll(".liveclock").forEach(tick), 1000);
 const setsText = (sets) => (sets ?? []).map(([x, y]) => `${x}:${y}`).join("  ");
 async function sendLive(c, g) {
   if (!g.live) return;
@@ -346,35 +397,41 @@ async function sendLive(c, g) {
   sending = true;
   const sent = post(c[0], "live", wire(g));
   inFlight = sent.catch(() => {});
-  try { await sent; } catch (e) { if (g.live && e.code && e.code !== "slow_down") { g.live = false; mem.set(gameKey(c[0]), JSON.stringify(g)); $("golive")?.setAttribute("aria-pressed", "false"); toast(t(e.code === "name" ? "badName" : "liveFail")); } }
+  try { await sent; } catch (e) { if (g.live && e.code && e.code !== "slow_down") { g.live = false; mem.set(gameKey(c[0], g), JSON.stringify(g)); $("golive")?.setAttribute("aria-pressed", "false"); toast(t(e.code === "name" ? "badName" : "liveFail")); } }
   await new Promise((ok) => setTimeout(ok, 1200));
   sending = false;
   if (again) { const [x, y] = again; again = null; sendLive(x, y); }
 }
 let beat;
 const awake = async () => { try { lock = await navigator.wakeLock?.request("screen"); } catch { /* not allowed: fine */ } };
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !/\/(m|silt)$/.test(location.pathname)) { touched = Date.now(); if (touched - asked > 5000) askNow(); } if (!document.hidden && /\/m$/.test(location.pathname)) awake(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !/\/(m|silt)(\/|$)/.test(location.pathname)) { touched = Date.now(); tryAt = 0; } if (!document.hidden && /\/m(\/|$)/.test(location.pathname)) awake(); });
 
 function playPage(c) {
-  const g = loadGame(c[0]);
-  if (g) return scorePage(c, g);
   const options = [...new Set([...c[3], ...SPORTS.keys()])];
   const sport = h("select", { id: "sp" }, options.map((i) => h("option", { value: SPORTS[i][0] }, sportName(i))));
-  const a = h("input", { id: "na", maxlength: 20, placeholder: t("blue"), autocomplete: "off" }), b = h("input", { id: "nb", maxlength: 20, placeholder: t("red"), autocomplete: "off" }), live = h("input", { id: "lv", type: "checkbox" });
-  const format = h("select", { id: "fm" }, [[3, "fmt3"], [1, "fmt1"], [5, "fmt5"], [0, "fmtPlain"]].map(([v, k]) => h("option", { value: v }, t(k)))), formatBox = h("div", {}, h("label", { for: "fm" }, t("format")), format);
+  const a = h("input", { id: "na", maxlength: 20, placeholder: t("blue"), autocomplete: "off" }), b = h("input", { id: "nb", maxlength: 20, placeholder: t("red"), autocomplete: "off" }), live = h("input", { id: "lv", type: "checkbox" }), label = h("input", { id: "lb", maxlength: 20, placeholder: t("labelHint"), autocomplete: "off" });
+  const format = h("select", { id: "fm" }), formatBox = h("div", {}, h("label", { for: "fm" }, t("format")), format);
   const to = h("select", { id: "to" }), toBox = h("div", {}, h("label", { for: "to" }, t("setTo")), to);
+  const count = h("select", { id: "pn" }), minutes = h("input", { id: "pm", type: "number", inputmode: "numeric", min: 1, max: 90, required: true }), periodBox = h("div", { class: "two" }, h("div", {}, h("label", { for: "pn" }, t("periods")), count), h("div", {}, h("label", { for: "pm" }, t("minutes")), minutes));
+  const fill = (box, list) => box.replaceChildren(...list.map(([v, label]) => h("option", { value: v }, label)));
   const showFormat = () => {
-    formatBox.hidden = !hasRules(sport.value);
-    const choices = formatBox.hidden || !+format.value ? [] : setPoints(sport.value), before = +to.value;
-    to.replaceChildren(...choices.map((n) => h("option", { value: n }, t("upTo")(n))));
+    const sets = hasRules(sport.value) && +format.value > 0, inPeriods = format.value === "p", choices = sets ? setPoints(sport.value) : [], before = +to.value;
+    fill(to, choices.map((n) => [n, t("upTo")(n)]));
     if (choices.includes(before)) to.value = before;
     toBox.hidden = !choices.length;
+    periodBox.hidden = !inPeriods; minutes.disabled = !inPeriods;
   };
-  format.addEventListener("change", showFormat);
-  sport.addEventListener("change", () => { to.replaceChildren(); showFormat(); }); showFormat();
+  const showSport = () => {
+    to.replaceChildren();
+    fill(format, hasRules(sport.value) ? [[3, t("fmt3")], [1, t("fmt1")], [5, t("fmt5")], [0, t("fmtPlain")]] : hasPeriods(sport.value) ? [[0, t("fmtPlain")], ["p", t("fmtPeriods")]] : []);
+    formatBox.hidden = !format.children.length;
+    if (hasPeriods(sport.value)) { const own = periodRules(sport.value); fill(count, [1, 2, 3, 4].map((n) => [n, n])); count.value = own.periods; minutes.value = own.minutes; }
+    showFormat();
+  };
+  format.addEventListener("change", showFormat); sport.addEventListener("change", showSport); showSport();
   sheet(head(t("play"), title(c), () => go(`/v/${c[0]}`)),
-    h("form", { onsubmit: (e) => { e.preventDefault(); const game = { id: uuid(), sport: sport.value, a: a.value.trim() || t("blue"), b: b.value.trim() || t("red"), sa: 0, sb: 0, t: Date.now(), live: live.checked, ...(hasRules(sport.value) && +format.value ? { bestOf: +format.value, points: "", ...(+to.value ? { to: +to.value } : {}) } : {}) }; mem.set(gameKey(c[0]), JSON.stringify(game)); scorePage(c, game); } },
-      h("label", { for: "sp" }, t("sport")), sport, formatBox, toBox, h("label", { for: "na" }, t("sideA")), a, h("label", { for: "nb" }, t("sideB")), b, h("p", { class: "small soft" }, t("nameHint")), ...(flagsOf(c) & SCHOOL ? [] : [h("label", { class: "check" }, live, h("span", {}, t("liveShow"))), h("p", { class: "small soft" }, t("liveHint"))]), h("button", { class: "main" }, t("start"))));
+    h("form", { onsubmit: (e) => { e.preventDefault(); const game = { id: uuid(), sport: sport.value, a: a.value.trim() || t("blue"), b: b.value.trim() || t("red"), sa: 0, sb: 0, t: Date.now(), live: live.checked, label: label.value.trim(), ...(format.value === "p" ? { per: { periods: +count.value, minutes: Math.min(90, Math.max(1, Math.round(+minutes.value) || 1)) }, points: "", clock: newClock(), clocks: [] } : {}), ...(hasRules(sport.value) && +format.value ? { bestOf: +format.value, points: "", ...(+to.value ? { to: +to.value } : {}) } : {}) }; mem.set(gameKey(c[0], game), JSON.stringify(game)); go(gamePath(c[0], game)); } },
+      h("label", { for: "sp" }, t("sport")), sport, formatBox, toBox, periodBox, h("label", { for: "na" }, t("sideA")), a, h("label", { for: "nb" }, t("sideB")), b, h("p", { class: "small soft" }, t("nameHint")), h("label", { for: "lb" }, `${t("label")} (${t("optional")})`), label, ...(flagsOf(c) & SCHOOL ? [] : [h("label", { class: "check" }, live, h("span", {}, t("liveShow"))), h("p", { class: "small soft" }, t("liveHint"))]), h("button", { class: "main" }, t("start"))));
 }
 const uuid = () => crypto.randomUUID();
 function scorePage(c, g) {
@@ -382,10 +439,10 @@ function scorePage(c, g) {
   if (!mayShow) g.live = false;
   awake();
   clearInterval(beat);
-  beat = setInterval(() => { if (!/\/m$/.test(location.pathname)) return clearInterval(beat); if (!document.hidden) sendLive(c, g); }, 60_000);
+  beat = setInterval(() => { if (!/\/m(\/|$)/.test(location.pathname)) return clearInterval(beat); if (!document.hidden) sendLive(c, g); }, 60_000);
   sendLive(c, g);
   const leave = () => { clearInterval(beat); lock?.release().catch(() => {}); go(`/v/${c[0]}`); };
-  const keep = () => { mem.set(gameKey(c[0]), JSON.stringify(g)); sendLive(c, g); };
+  const keep = () => { mem.set(gameKey(c[0], g), JSON.stringify(g)); sendLive(c, g); };
   const side = (k, name) => {
     const n = h("strong", {}, String(g[k])), values = tapValues(g.sport);
     const add = (d) => () => { g[k] = addPoint(g[k], d); n.textContent = g[k]; keep(); };
@@ -393,32 +450,65 @@ function scorePage(c, g) {
       values.length > 1 && h("div", { class: "values" }, values.map((v) => h("button", { "aria-label": `${name}: +${v}`, onclick: add(v) }, `+${v}`))),
       h("button", { class: "minus", "aria-label": `${name}: ${t("minus")}`, onclick: add(-1) }, "−"));
   };
-  // By the sport's rules: every tap is one rally or point won, and the last one can be taken back.
-  const drawn = [];
-  const drawRules = () => {
-    const st = replay(g), big = shown(st), own = st.points[0] === st.sets.at(-1)[0] && st.points[1] === st.sets.at(-1)[1] && !["tennis", "padel"].includes(g.sport);
-    Object.assign(g, (({ sa, sb }) => ({ sa, sb }))(summary(st)));
-    drawn.forEach(([n, row], i) => { n.textContent = big[i]; n.classList.toggle("long", big[i].length > 2); row.replaceChildren(...(own ? st.sets.slice(0, -1) : st.sets).map((p) => h("i", { class: p[i] > p[1 - i] ? "won" : "" }, String(p[i])))); });
-    endset.hidden = !!st.matchWinner || g.bestOf === 1 || st.sets.at(-1)[0] === st.sets.at(-1)[1];
-    return st;
+  // By the sport's rules: the taps are kept in order, so the last one can be taken back.
+  const drawn = [], byRules = !!(g.bestOf || g.per);
+  const look = () => {
+    if (g.per) { const st = playPeriods(g), { sa, sb } = periodSummary(st); return { over: st.over, sa, sb, big: [String(sa), String(sb)], rows: st.periods.length > 1 ? st.periods : [], canEnd: !st.over }; }
+    const st = replay(g), last = st.sets.at(-1), { sa, sb } = summary(st);
+    return { over: !!st.matchWinner, sa, sb, big: shown(st), rows: ["tennis", "padel"].includes(g.sport) || st.matchWinner ? st.sets : st.sets.slice(0, -1), canEnd: !st.matchWinner && g.bestOf > 1 && last[0] !== last[1] };
   };
-  const endset = h("button", { class: "endset", onclick: () => { g.points = addRally(g, "|"); const st = drawRules(); keep(); if (st.matchWinner) endPage(c, g, leave); } }, t("endSet"));
+  const draw = () => {
+    const v = look();
+    g.sa = v.sa; g.sb = v.sb;
+    drawn.forEach(([n, row], i) => { n.textContent = v.big[i]; n.classList.toggle("long", v.big[i].length > 2); row.replaceChildren(...v.rows.map((p) => h("i", { class: p[i] > p[1 - i] ? "won" : "" }, String(p[i])))); });
+    endpart.hidden = !v.canEnd;
+    if (g.per) drawClock();
+    return v;
+  };
+  const mark = (m) => {
+    if (g.per && m === "|") { g.clocks.push({ ms: played(g.clock, Date.now()), since: null }); g.clock = newClock(); rang = false; }
+    g.points = g.per ? addMark(g, m) : addRally(g, m);
+    const v = draw(); keep();
+    if (v.over) endPage(c, g, leave);
+  };
+  const endpart = h("button", { class: "endset", onclick: () => mark("|") }, t(g.per ? "endPeriod" : "endSet"));
   const rally = (i, name) => {
-    const n = h("strong", {}), row = h("div", { class: "setrow" });
+    const n = h("strong", {}), row = h("div", { class: "setrow" }), values = g.per ? tapValues(g.sport) : [1];
     drawn[i] = [n, row];
-    return h("div", { class: "side" }, h("button", { class: "tap", onclick: () => { g.points = addRally(g, i ? "a" : "h"); const st = drawRules(); keep(); if (st.matchWinner) endPage(c, g, leave); } }, h("span", {}, name), n, row), i === 1 && endset);
+    return h("div", { class: "side" }, h("button", { class: "tap", onclick: () => mark(scoreMark(i, 1)) }, h("span", {}, name), n, row),
+      values.length > 1 && h("div", { class: "values" }, values.map((x) => h("button", { "aria-label": `${name}: +${x}`, onclick: () => mark(scoreMark(i, x)) }, `+${x}`))), i === 1 && endpart);
   };
-  const undo = g.bestOf && h("button", { "aria-label": t("undo"), title: t("undo"), onclick: () => { g.points = g.points.slice(0, -1); drawRules(); keep(); } }, "↩");
+  const undo = byRules && h("button", { "aria-label": t("undo"), title: t("undo"), onclick: () => { if (g.per && g.points.endsWith("|")) g.clock = g.clocks.pop() ?? newClock(); g.points = g.points.slice(0, -1); draw(); keep(); } }, "↩");
+  // The clock: a tap starts and stops it. It runs on the time of day, so a dark screen loses nothing.
+  let rang = g.per && isUp(played(g.clock, Date.now()), clockOf(g).minutes), sound;
+  const clockName = h("small", {}), clockTime = h("b", {}), clock = g.per && h("button", { class: "clock", onclick: () => {
+    sound ??= window.AudioContext && new AudioContext(); sound?.resume();
+    g.clock = startStop(g.clock, Date.now()); drawClock(); keep();
+  } }, clockName, clockTime);
+  function drawClock() {
+    const k = clockOf(g), text = face(k.ms, k.minutes, k.up);
+    clockName.textContent = t("periodName")(k.n, k.of, k.overtime); clockTime.textContent = `${k.runs ? "" : "▶ "}${text}`;
+    clock.setAttribute("aria-label", `${clockName.textContent} ${text}, ${t(k.runs ? "stopClock" : "startClock")}`);
+    clock.classList.toggle("runs", k.runs); clock.classList.toggle("up", isUp(k.ms, k.minutes));
+    if (!rang && k.runs && isUp(k.ms, k.minutes)) {
+      rang = true;
+      if (!k.up) { g.clock = { ms: k.minutes * 60_000, since: null }; keep(); setTimeout(drawClock); }
+      navigator.vibrate?.([400, 150, 400]);
+      if (sound) { const o = sound.createOscillator(), v = sound.createGain(); o.frequency.value = 660; v.gain.value = 0.4; o.connect(v).connect(sound.destination); o.start(); o.stop(sound.currentTime + 1.2); }
+      toast(t("timeUp"));
+    }
+  }
+  if (g.per) { const go = setInterval(() => (clock.isConnected ? drawClock() : clearInterval(go)), 250); }
   $("panel").hidden = true; $("full").hidden = false;
-  $("full").replaceChildren(...[h("div", { class: "sides" }, ...(g.bestOf ? [rally(0, g.a), rally(1, g.b)] : [side("sa", g.a), side("sb", g.b)])),
+  $("full").replaceChildren(...[h("div", { class: "sides" }, ...(byRules ? [rally(0, g.a), rally(1, g.b), clock].filter(Boolean) : [side("sa", g.a), side("sb", g.b)])),
     mayShow && h("button", { id: "golive", "aria-pressed": String(!!g.live), onclick: (e) => {
       if (!g.live && !confirm(t("liveAsk"))) return;
-      g.live = !g.live; mem.set(gameKey(c[0]), JSON.stringify(g));
+      g.live = !g.live; mem.set(gameKey(c[0], g), JSON.stringify(g));
       e.currentTarget.setAttribute("aria-pressed", String(g.live)); e.currentTarget.lastChild.textContent = t(g.live ? "liveOn" : "liveShow");
       if (g.live) sendLive(c, g); else { endLive(c, g).then(() => toast(t("liveOff")), () => toast(t("slow"))); }
     } }, h("span", { class: "dot" }), h("span", {}, t(g.live ? "liveOn" : "liveShow"))),
-    h("div", { class: "foot" }, h("button", { onclick: () => { if (confirm(t("quitAsk"))) { if (g.live) { g.live = false; endLive(c, g).catch(() => {}); } mem.set(gameKey(c[0]), null); leave(); } } }, t("quit")), undo, h("button", { class: "done", onclick: () => endPage(c, g, leave) }, t("finish")))].filter(Boolean));
-  if (g.bestOf) drawRules();
+    h("div", { class: "foot" }, h("button", { onclick: () => { if (confirm(t("quitAsk"))) { if (g.live) { g.live = false; endLive(c, g).catch(() => {}); } mem.set(gameKey(c[0], g), null); leave(); } } }, t("quit")), undo, h("button", { class: "done", onclick: () => endPage(c, g, leave) }, t("finish")))].filter(Boolean));
+  if (byRules) draw();
 }
 // No network, or the server is having a bad moment: try again for about a minute. The game's id keeps it from counting twice.
 async function patiently(work, say) {
@@ -431,21 +521,21 @@ async function patiently(work, say) {
 function endPage(c, g, leave) {
   const a = h("input", { id: "na", maxlength: 20, value: g.a }), b = h("input", { id: "nb", maxlength: 20, value: g.b });
   const save = h("button", { class: "main", onclick: async () => {
-    g.a = a.value.trim(); g.b = b.value.trim(); mem.set(gameKey(c[0]), JSON.stringify(g)); save.disabled = true; again = null;
+    g.a = a.value.trim(); g.b = b.value.trim(); mem.set(gameKey(c[0], g), JSON.stringify(g)); save.disabled = true; again = null;
     try {
       await inFlight;
       const { ref } = await patiently(() => post(c[0], "result", wire(g)), () => toast(t("retrying")));
       if (ref) setOwn(ref, g.id);
       justSaved.set(c[0], Date.now());
       g.live = false;
-      mem.set(gameKey(c[0]), null);
+      mem.set(gameKey(c[0], g), null);
       const s = activity.get(c[0]) ?? { matches: 0 }; activity.set(c[0], { ...s, matches: s.matches + 1 }); refresh();
       mem.set("mine", JSON.stringify([...new Set([...myCourts(), c[0]])])); drawTop();
       const now = level(s.matches + 1).n;
       toast(now > level(s.matches).n ? `⭐ ${t("saved")}. ${t("levels")[now]}!` : t("saved")); leave();
     } catch (e) { save.disabled = false; toast(t(e.code === "name" ? "badName" : ["slow_down", "busy"].includes(e.code) ? "slow" : "saveFail")); }
   } }, t("save"));
-  sheet(h("h1", {}, t("saveAsk")), h("p", { style: "font-size:64px;font-weight:800;margin:10px 0;text-align:center;font-variant-numeric:tabular-nums" }, `${g.sa} : ${g.sb}`), g.bestOf && h("p", { class: "soft", style: "text-align:center;font-size:19px" }, setsText(summary(replay(g)).sets)), h("label", { for: "na" }, t("sideA")), a, h("label", { for: "nb" }, t("sideB")), b, h("p", { class: "small soft" }, t("nameHint")), save, h("button", { class: "second", style: "width:100%", onclick: () => scorePage(c, g) }, t("back")));
+  sheet(h("h1", {}, t("saveAsk")), h("p", { style: "font-size:64px;font-weight:800;margin:10px 0;text-align:center;font-variant-numeric:tabular-nums" }, `${g.sa} : ${g.sb}`), (g.bestOf || g.per) && h("p", { class: "soft", style: "text-align:center;font-size:19px" }, setsText((g.per ? periodSummary(playPeriods(g)) : summary(replay(g))).sets)), h("label", { for: "na" }, t("sideA")), a, h("label", { for: "nb" }, t("sideB")), b, h("p", { class: "small soft" }, t("nameHint")), save, h("button", { class: "second", style: "width:100%", onclick: () => scorePage(c, g) }, t("back")));
 }
 
 function infoPage() {
@@ -453,9 +543,9 @@ function infoPage() {
 }
 
 addEventListener("popstate", route);
-const [list, register, act] = await Promise.all([fetch("/courts.json").then((r) => r.json()),
+const [list, register] = await Promise.all([fetch("/courts.json").then((r) => r.json()),
   // Not every copy of the site has it: then the answer is the page itself, not JSON.
-  fetch("/register.json").then((r) => (r.ok && /json/.test(r.headers.get("content-type")) ? r.json() : null)).catch(() => null), fetchActive().catch(() => [])]);
+  fetch("/register.json").then((r) => (r.ok && /json/.test(r.headers.get("content-type")) ? r.json() : null)).catch(() => null)]);
 courts = withRegister(list.courts, register); hasRegister = !!register; byCode = new Map(courts.map((c) => [c[0], c]));
-setActivity(act);
 drawTop(); startMap(); route();
+pollActive();

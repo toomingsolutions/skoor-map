@@ -1,8 +1,8 @@
 # Running skoor.ee
 
 `npm run deploy:skoor` (needs access to the Cloudflare account) tests, builds, migrates and deploys. Nothing deploys by itself.
-Twice a database migration was followed by three minutes in which D1 refused everything ("D1 DB is overloaded"), so migrate when nobody plays;
-the deploy ends only once the site has answered well for a minute.
+The database refused everything ("D1 DB is overloaded") from about :16 to :19:25 past the hour, seen three hours in a row on 28 and 29 December 2026, once with
+nothing deployed: not our doing, and being looked into. Pages then show the last good answers. The deploy ends only once the site has answered well for a minute.
 In the commands below `D1` stands for `npx wrangler d1 execute skoor-courts -c wrangler.skoor.jsonc --remote --command`.
 
 ## Suggestions from visitors
@@ -19,7 +19,7 @@ Put what is right into `data/edits.json` (format: `applyEdits` in `scripts/court
 
 The same daily issue counts these. Two reports from different addresses hide a game's names; one only puts it on this list:
 
-    D1 "SELECT r.ref, r.court, r.a, r.b, r.masked, count(*) AS reports FROM reports p JOIN results r ON r.ref = p.ref GROUP BY r.ref"
+    D1 "SELECT r.ref, r.court, r.a, r.b, r.label, r.masked, count(*) AS reports FROM reports p JOIN results r ON r.ref = p.ref GROUP BY r.ref"
     D1 "UPDATE results SET masked = 1 WHERE ref = '...'"     # hide the names
     D1 "UPDATE results SET masked = 2 WHERE ref = '...'"     # a prank: show them, and reports no longer hide them
     D1 "DELETE FROM reports WHERE ref = '...'"               # handled

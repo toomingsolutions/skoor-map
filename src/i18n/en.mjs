@@ -112,6 +112,17 @@ export default {
   setTo: "Each set goes",
   upTo: (n) => `to ${n} points`,
   endSet: "End set",
+  fmtPeriods: "With periods and a clock",
+  periods: "How many periods?",
+  minutes: "Minutes in each",
+  periodName: (n, of, overtime) => overtime ? `Overtime ${n}` : `${of === 2 ? "Half" : of === 4 ? "Quarter" : "Period"} ${n}`,
+  endPeriod: "End period",
+  timeUp: "Time is up!",
+  startClock: "start the clock",
+  stopClock: "stop the clock",
+  label: "Label for the court or game",
+  labelHint: "such as Court 2",
+  wholeMap: "All of Estonia",
   source: "Source code and contributing",
   // [pealkiri / heading, tekst / text]
   about: [
