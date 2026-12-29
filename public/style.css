@@ -48,12 +48,21 @@ input,select,textarea{width:100%;min-height:50px;border:1.5px solid #aebbb4;bord
 .sides{position:relative;flex:1;display:flex;min-height:0}
 @media(orientation:portrait){.sides{flex-direction:column}}
 .side{flex:1;position:relative;display:flex}
-.side:first-child{background:var(--a)}.side:last-child{background:var(--b)}
+.home{background:var(--a)}.away{background:var(--b)}
 .tap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 @media(orientation:landscape){.sides:has(+#golive) .side:last-child .tap{padding-top:calc(52px + env(safe-area-inset-top))}}
-.clock{position:absolute;z-index:1;left:50%;top:50%;transform:translate(-50%,-50%);min-width:150px;padding:7px 18px 9px;border-radius:18px;background:#0b1f17;color:#fff;box-shadow:0 3px 14px #0005;display:grid;justify-items:center;line-height:1.15}
+/* Played in periods: the clock has a strip of its own between the sides, and what a score is worth a row of its own under it. */
+.strip{flex:none;display:flex;align-items:center;justify-content:center;gap:12px;padding:8px 12px;background:#0b1f17}
+.strip .endset{position:static;flex:none;background:#ffffff24}
+.clock{min-width:150px;padding:4px 16px 6px;border-radius:14px;background:#ffffff14;color:#fff;display:grid;justify-items:center;line-height:1.15}
+.side:has(.values){flex-direction:column}.side .values{position:static;justify-content:center;padding:0 12px 12px}.side .values button{flex:0 1 96px;height:50px;background:#0004}.side:has(.minus) .values{justify-content:flex-start;padding:0 84px 14px 14px}
+.side:has(.values) .tap strong{font-size:min(30vw,16dvh)!important}
+.timed .tap strong{font-size:min(30vw,13dvh)!important}.timed .tap strong.long{font-size:min(26vw,12dvh)!important}.timed .setrow{font-size:20px;min-height:26px;margin-top:2px}
 .clock small{font-size:14px;opacity:.8}.clock b{font-size:30px;font-variant-numeric:tabular-nums}.clock.up b{color:var(--go)}
-@media(orientation:landscape){.clock{top:auto;bottom:10px;transform:translateX(-50%)}}
+@media(orientation:portrait) and (max-height:620px){.timed .side:has(.values) .tap strong{font-size:10dvh!important}.timed .tap span{font-size:18px;line-height:1.2}.timed .setrow{font-size:17px;min-height:20px;margin-top:0}
+.timed .values{padding-bottom:7px}.timed .values button{height:40px}.strip{padding:4px 10px}.clock{padding:2px 14px 3px}.clock b{font-size:24px}.strip .endset{min-height:44px}
+.sides.timed:has(+#golive) .side:first-child .tap{padding-top:46px}.timed+#golive{top:4px;min-height:40px}}
+@media(orientation:landscape){.strip{flex-direction:column}.timed .tap strong{font-size:min(16vw,30dvh)!important}.timed .tap{padding-top:0!important}}
 .unfinished{display:grid;gap:8px;margin:0 0 10px}.unfinished .second{border:2px solid var(--go);text-align:left;justify-content:flex-start}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .endset{position:absolute;right:14px;bottom:14px;min-height:48px;padding:0 18px;border-radius:24px;background:#0004;color:#fff;font-weight:700}
