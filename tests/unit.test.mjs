@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { applyEdits, codeFor, convert } from "../scripts/courts.mjs";
 import { overlay, places } from "../scripts/register.mjs";
@@ -7,6 +7,7 @@ import { addPoint, level } from "../src/game.mjs";
 import { checkSuggestion } from "../src/suggest.mjs";
 import en from "../src/i18n/en.mjs";
 import et from "../src/i18n/et.mjs";
+import { allCourts, distinctNames, faults, mergeDoubles } from "../src/courts.mjs";
 import { HALL, SCHOOL, flagsOf, withRegister } from "../src/flags.mjs";
 import { plainNames } from "../src/names.mjs";
 import { checkClock, clockNow, face, newClock, played, startStop } from "../src/clock.mjs";
@@ -150,4 +151,28 @@ test("the clock keeps time across a pause and a sleeping page", () => {
   const k = { n: 2, of: 4, minutes: 10, ms: 5000, overtime: false, up: false, runs: true };
   assert.deepEqual(checkClock(k), k); assert.equal(clockNow(k, 1000, 4000).ms, 8000); assert.equal(clockNow({ ...k, runs: false }, 1000, 4000).ms, 5000);
   for (const bad of [null, {}, { ...k, ms: -1 }, { ...k, minutes: 1e9 }, { ...k, n: "<b>" }]) assert.equal(checkClock(bad), null);
+});
+test("a stadium and the pitch inside it are one court, and both codes open it", () => {
+  const { courts, aliases } = mergeDoubles([["MGW8", 59.38373, 24.82066, [1], "", "Järveküla"], ["MQ3X", 59.3838, 24.82064, [1, 0], "Järveküla Spordihoone staadion", "Järveküla"], ["N5D5", 59.38347, 24.82114, [0], "", "Järveküla"]]);
+  assert.deepEqual(courts.map((c) => c[0]), ["MQ3X", "N5D5"]);
+  assert.deepEqual(aliases, { MGW8: "MQ3X" });
+});
+test("neighbours stay two: tennis courts side by side, table tennis tables, a hall and the court beside it", () => {
+  const at = (code, metres, sport, flags) => [code, 58.9 + metres / 111_320, 25.5, [sport], "", "Paide", ...(flags ? [flags] : [])];
+  assert.equal(mergeDoubles([at("A", 0, 2), at("B", 14, 2), at("C", 0, 5), at("D", 3, 5), at("E", 100, 0), at("F", 102, 0, 1)]).courts.length, 6);
+});
+test("courts that share a name are told apart", () => {
+  const named = distinctNames([["A", 58.9, 25.5, [2], "Tondi", "X"], ["B", 58.901, 25.5, [2], "Tondi", "Y"], ["C", 58.902, 25.5, [0], "Tondi", "X"], ["D", 59.2, 25.5, [0], "Tondi", "X"], ["E", 58.9, 25.5, [0], "", "X"], ["F", 58.9, 25.6, [0], "Kooli staadion ja palliväljakud", "X"]], new Set(["F"]));
+  assert.deepEqual(named.map((c) => c[4]), ["Tondi · tennis 1", "Tondi · tennis 2", "Tondi · korvpall", "Tondi", "", "Kooli staadion ja palliväljakud · korvpall"]);
+});
+test("the check finds what must not be published", () => {
+  assert.equal(faults({ courts: [["A", 58.9, 25.5, [0], "Plats", "X"], ["B", 58.9, 25.5, [0], "plats", "X"]], aliases: { Z: "Q" } }).length, 3);
+  const near = { courts: [["A", 58.9, 25.5, [0], "Plats", "X"], ["B", 58.9003, 25.5, [0], "Uus", "X"]], aliases: {} };
+  assert.deepEqual([faults(near).length, faults(near, ["B"]).length], [0, 1]);
+});
+test("the real courts have no doubles and no shared names", () => {
+  const read = (f) => JSON.parse(readFileSync(new URL(f, import.meta.url), "utf8"));
+  const { courts } = read("../public/courts.json");
+  assert.deepEqual(faults(allCourts(courts, null)), []);
+  if (existsSync(new URL("../public/register.json", import.meta.url))) assert.deepEqual(faults(allCourts(courts, read("../public/register.json"))), []);
 });

@@ -44,7 +44,7 @@ export function convert(pitches, places, codes) {
   return rows.sort((a, b) => (a[0] < b[0] ? -1 : 1));
 }
 
-// Accepted suggestions: { add: [{ id, lat, lon, sports, name, place, hall }], change: { CODE: { lat, lon, sports, name, place, remove } } }
+// Accepted suggestions: { add: [{ id, lat, lon, sports, name, place, hall, separate }], change: { CODE: { lat, lon, sports, name, place, remove } } }
 export function applyEdits(rows, edits, codes) {
   const byCode = new Map(rows.map((r) => [r[0], [...r]]));
   const taken = new Set(Object.values(codes));

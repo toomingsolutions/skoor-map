@@ -5,3 +5,4 @@ public/app.js
 data/live-codes.json
 public/register.json
 data/no-live.json
+data/aliases.json

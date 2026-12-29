@@ -1,12 +1,15 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
-import { SCHOOL, flagsOf, withRegister } from "../src/flags.mjs";
+import { allCourts, faults } from "../src/courts.mjs";
+import { SCHOOL, flagsOf } from "../src/flags.mjs";
 
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
 const register = existsSync("public/register.json") ? read("public/register.json") : null;
 if (process.argv.includes("--with-register") && !register) throw new Error("no public/register.json: run node scripts/register.mjs first, or the halls and names disappear");
-const courts = withRegister(read("public/courts.json").courts, register);
-if (new Set(courts.map((c) => c[0])).size !== courts.length) throw new Error("two courts share a code");
+const all = allCourts(read("public/courts.json").courts, register), codes = read("data/codes.json"), wrong = faults(all, read("data/edits.json").add.filter((e) => !e.separate).map((e) => codes[`u${e.id}`])), { courts, aliases } = all;
+if (wrong.length) throw new Error(`${wrong.length} faults in the courts, nothing is built:\n${wrong.slice(0, 20).join("\n")}`);
+console.log(`${courts.length} courts, ${Object.keys(aliases).length} doubles made one`);
+writeFileSync("data/aliases.json", JSON.stringify(aliases));
 writeFileSync("data/no-live.json", JSON.stringify(courts.filter((c) => flagsOf(c) & SCHOOL).map((c) => c[0])));
 writeFileSync("data/live-codes.json", JSON.stringify(courts.map((c) => c[0])));
 mkdirSync("public/vendor", { recursive: true });

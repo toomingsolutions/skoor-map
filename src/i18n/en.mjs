@@ -64,7 +64,7 @@ export default {
   note: "More details",
   noteHint: "Do not write personal details here.",
   send: "Send",
-  nearDup: "A court for the same sport is already on the map near here. Send anyway?",
+  nearDup: (list) => `Already on the map near here:\n${list}\n\nIs yours a different one?`,
   fill: "Please fill in the field.",
   sendFail: "Could not send. Please try again.",
   thanks: "Thank you! We will check your suggestion.",
