@@ -50,6 +50,8 @@ export default {
   filmOtherWait: "Ootan teist telefoni…",
   filmOtherOn: "Teine telefon filmib",
   filmOtherStop: "Kas eemaldad teise telefoni? See võib edasi filmida, aga skoor videos enam ei muutu.",
+  pictureOff: "Peida pilt",
+  pictureOn: "Näita pilti",
   filmHere: "See telefon filmib mängu. Skoori loetakse teises telefonis ja see jõuab ise videosse. Kontot pole vaja: üks video kestab tasuta kuni 10 minutit ja seda saab vaadata kuni 10 inimest korraga.",
   filmStopJust: "Kas lõpetad filmimise?",
   filmYes: "Nõus, ava kaamera",

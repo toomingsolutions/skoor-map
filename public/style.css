@@ -104,7 +104,15 @@ input,select,textarea{width:100%;min-height:50px;border:1.5px solid #aebbb4;bord
 #toast.on{opacity:1}
 .maplibregl-ctrl-attrib{font-size:11px}
 /* filming: the camera picture lies behind the scoring page */
-#cam{position:fixed;inset:0;z-index:4;background:#000}#cam iframe{width:100%;height:100%;border:0;pointer-events:none}
+/* the phone that only films, held sideways: everything stands beside the picture, so that it is as large as it can be */
+.sideways #cambar{inset:0;padding:0;background:none;pointer-events:none}.sideways #cambar>*{pointer-events:auto}
+.sideways .camrow{position:absolute;inset:0 max(8px,env(safe-area-inset-right)) 0 auto;width:108px;flex-direction:column;justify-content:center;align-items:stretch;gap:8px;margin:0}
+.sideways .camrow .onair,.sideways .camrow .camtext{position:fixed;left:max(8px,env(safe-area-inset-left));width:116px;flex:none;box-sizing:border-box;text-align:center}.sideways .camrow .onair{top:10px}.sideways .camrow .camtext{top:46px;font-size:14px}
+.sideways .camrow button{width:100%;padding:0 6px}.sideways .camrow .go{flex:none;min-height:64px}
+.sideways .camscore{position:fixed;left:max(8px,env(safe-area-inset-left));bottom:12px;width:116px;flex-direction:column;align-items:center;gap:2px;margin:0;font-size:15px;white-space:normal;text-align:center;overflow-wrap:anywhere}.sideways .camscore b{font-size:26px}
+.sideways .camsay{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);width:min(420px,50vw);margin:0;padding:10px 14px;border-radius:12px;background:#0b1f17e6;justify-content:center;text-align:center}
+#cam,#picture{position:fixed;inset:var(--cam-top,0px) 0 var(--cam-bottom,0px);z-index:4;background:#000}#cam iframe,#picture iframe{display:block;width:100%;height:100%;border:0;pointer-events:none}
+.filming{background:#000;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #cambar{position:fixed;z-index:6;top:0;left:0;right:0;padding:max(6px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) 6px max(8px,env(safe-area-inset-left));background:#0b1f17;color:#fff}
 .camrow,.camsay{display:flex;align-items:center;gap:8px}.camsay{margin-top:6px;font-size:15px;line-height:1.35;flex-wrap:wrap}.camsay a{color:var(--go);font-weight:700}
 #cambar button{min-height:44px;min-width:44px;padding:0 14px;border-radius:12px;background:#ffffff24;color:#fff;font-weight:700}#cambar .go{background:var(--go);color:var(--go-ink)}.camrow .go{flex:1}
@@ -114,7 +122,7 @@ input,select,textarea{width:100%;min-height:50px;border:1.5px solid #aebbb4;bord
 .filmqr{width:min(70vw,300px);aspect-ratio:1;margin:16px auto;padding:14px;background:#fff;border:1px solid var(--line);border-radius:16px}.filmqr svg{display:block;width:100%;height:100%}.second.wide{display:block;width:100%;margin-top:10px}
 .filming #full{background:none}.filming #full .home{background:#1e5bd62e}.filming #full .away{background:#c4321f2e}
 .filming #full .tap strong{font-size:min(20vw,13dvh)!important}#cambar .turn{font-size:25px;padding:0 10px}
-.filming #full .tap{text-shadow:0 1px 3px #000,0 0 14px #000a}.filming #full .strip,.filming #full .foot{background:#0b1f17cc}
+.filming #full .tap{text-shadow:0 1px 3px #000,0 0 14px #000a}.filming #full .strip{background:#0b1f17cc}.filming #full .foot{background:#0b1f17}
 .filming #full .minus,.filming #full .values button,.filming #full .endset{background:#0009}
 @media print{@page{size:A4 portrait;margin:0}html,body{height:auto;overflow:visible;background:#fff}#map,#top,#aim,#panel,#toast,.noprint{display:none!important}#full{position:static;display:block;background:none}.sheet{padding:0;overflow:visible}.sheet>div{max-width:none}.a4wrap{width:210mm;margin:0;box-shadow:none}.a4{height:296.8mm;break-inside:avoid;break-after:avoid}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

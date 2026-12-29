@@ -559,6 +559,7 @@ function scorePage(c, g) {
     } }, h("span", { class: "dot" }), h("span", {}, t(g.live ? "liveOn" : "liveShow"))),
     h("div", { class: "foot" }, h("button", { onclick: () => { if (confirm(t("quitAsk"))) { if (g.live) { g.live = false; endLive(c, g).catch(() => {}); } mem.set(gameKey(c[0], g), null); leave(); } } }, t("quit")), undo, mayShow && filmOpen() && canFilm(g.sport) && cam?.g !== g && h("button", { class: "camera", "aria-label": t("film"), title: t("film"), onclick: () => filmPage(c, g) }, cameraIcon()), h("button", { class: "done", onclick: () => endPage(c, g, leave) }, t("finish")))].filter(Boolean));
   if (byRules) draw();
+  fitCam();
 }
 // No network, or the server is having a bad moment: try again for about a minute. The game's id keeps it from counting twice.
 async function patiently(work, say) {
@@ -615,16 +616,39 @@ function openCam(c, g, { other = false, room = null, done = null } = {}) {
   cam = { c, g, box, bar, other, done, now: { state: "loading" }, was: false };
   if (g) { g.room = room; mem.set(gameKey(c[0], g), JSON.stringify(g)); }
   document.body.append(box, bar); document.body.classList.add("withbar"); if (other) box.classList.add("away"); else document.body.classList.add("filming");
+  if (!g) document.body.classList.add("filmonly");
+  sizes = new ResizeObserver(fitCam); sizes.observe(bar);
   drawCam();
+}
+// The picture stands between the bar and the buttons, whole: what is seen here is what the viewers get.
+let sizes = null;
+function fitCam() {
+  if (!cam) return;
+  const foot = document.querySelector("#full:not([hidden]) .foot"), sideways = !cam.g && innerWidth > innerHeight && innerHeight < 500;
+  document.body.classList.toggle("sideways", sideways);
+  document.body.style.setProperty("--cam-top", `${sideways ? 0 : cam.bar.offsetHeight}px`);
+  document.body.style.setProperty("--cam-bottom", `${foot ? foot.offsetHeight : 0}px`);
+}
+addEventListener("resize", fitCam);
+// Another phone films: its picture stands behind the score here, without sound (the phones are next to each other). It can be hidden, to spare mobile data.
+const wantsPicture = () => mem.get("picture") !== "0";
+function drawPicture() {
+  const want = cam?.other && cam.now.other === "live" && cam.g.room && wantsPicture();
+  if (want && !cam.picture) {
+    cam.picture = h("div", { id: "picture" }, h("iframe", { src: `${CAMERA}/w/${cam.g.room.split(".")[0]}#in=${encodeURIComponent(location.origin)}`, allow: "autoplay", title: t("filmOtherOn") }));
+    document.body.append(cam.picture);
+  } else if (!want && cam?.picture) { cam.picture.remove(); cam.picture = null; }
+  document.body.classList.toggle("filming", !!cam && (!cam.other || !!cam.picture));
+  fitCam();
 }
 const toCam = (what) => cam?.box.firstChild.contentWindow?.postMessage({ to: "ess-film", ...what }, CAMERA);
 // Leaving the page keeps the link to another phone (`g.room`), so that the score goes on when the game is opened again.
 function closeCam() {
   if (!cam) return;
-  const { c, g, box, bar } = cam, live = onAir();
+  const { c, g, box, bar, picture } = cam, live = onAir();
   toCam({ do: "stop" }); cam = null;
   if (live && g?.live) sendLive(c, g); // the map must not go on saying that it is filmed
-  document.body.classList.remove("filming", "withbar"); bar.remove(); box.hidden = true;
+  document.body.classList.remove("filming", "withbar", "filmonly", "sideways"); bar.remove(); picture?.remove(); sizes?.disconnect(); box.hidden = true;
   setTimeout(() => box.remove(), 800); // time to say goodbye, so that the viewers are told at once
 }
 const onAir = () => !!cam && (cam.now.state === "live" || cam.now.other === "live");
@@ -647,7 +671,7 @@ addEventListener("message", (e) => {
   if (onAir() !== was && g?.live) sendLive(c, g);
   if (cam.other && ["bad_link", "closed", "replaced"].includes(m.code)) { forget(); return toast(t("filmSays").room_over); } // the room is over after a day
   dispatchEvent(new Event("cam"));
-  drawCam();
+  drawPicture(); drawCam();
 });
 function forget() { const { c, g } = cam; g.room = null; mem.set(gameKey(c[0], g), JSON.stringify(g)); closeCam(); }
 // What the camera page says, in the language of this one.
@@ -655,7 +679,7 @@ const filmSays = (m) => t("filmSays")[m.code] ?? (m.text || t("filmSays").offlin
 const spent = (m) => ["free_over", "guest_used", "guest_full"].includes(m.code);
 function drawCam() {
   if (!cam) return;
-  const m = cam.now, live = m.state === "live", key = JSON.stringify([m.state, m.code, m.left, m.viewers, m.link, m.idle, m.other, m.score, lang]);
+  const m = cam.now, live = m.state === "live", key = JSON.stringify([m.state, m.code, m.left, m.viewers, m.link, m.idle, m.other, m.score, wantsPicture(), lang]);
   if (key === cam.drawn) return;
   cam.drawn = key;
   const button = (label, on, cls = "") => h("button", { class: cls, onclick: on }, label);
@@ -664,7 +688,7 @@ function drawCam() {
   const turn = button("⟲", () => toCam({ do: "flip" }), "turn"); turn.setAttribute("aria-label", t("filmTurn"));
   const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   const counted = t("watching")(m.viewers ?? 0);
-  const row = cam.other ? [m.other === "live" ? h("b", { class: "onair" }, "● VIDEO") : null, h("span", { class: "camtext" }, m.other === "live" ? counted : t("filmOtherWait")), m.other !== "live" && button("QR", () => otherPhonePage(cam.c, cam.g)), share, off]
+  const row = cam.other ? [m.other === "live" ? h("b", { class: "onair" }, "● VIDEO") : null, h("span", { class: "camtext" }, m.other === "live" ? counted : t("filmOtherWait")), m.other === "live" ? button(t(wantsPicture() ? "pictureOff" : "pictureOn"), () => { mem.set("picture", wantsPicture() ? "0" : null); drawPicture(); drawCam(); }) : button("QR", () => otherPhonePage(cam.c, cam.g)), share, off]
     : live ? [h("b", { class: "onair" }, `● ${t("onAir")}`), h("span", { class: "camtext" }, [m.left != null && mmss(m.left), counted].filter(Boolean).join(" · ")), share, turn, off]
     : m.state === "ready" ? [button(cam.was ? t("filmAgain") : t("filmStart"), () => toCam({ do: "start" }), "go"), share, off]
       : [h("span", { class: "camtext" }, t("filmWait")), off];
