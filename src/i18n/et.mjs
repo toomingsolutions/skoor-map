@@ -32,6 +32,8 @@ export default {
   quitAsk: "Kas katkestad mängu? Skoori ei salvestata.",
   filmHow: "Kaamera avaneb skooritabloo taga. Loed skoori nagu ikka, ja vaatajad näevad seda videos. Kontot pole vaja: üks video kestab tasuta kuni 10 minutit ja seda saab vaadata kuni 10 inimest korraga.",
   filmAgree: "Olen vähemalt 18-aastane. Mängijad teavad, et neid filmitakse ja näidatakse otse. Kui mängivad lapsed, on nende vanemad nõus.",
+  filmOn: "Filmimine on selles telefonis avatud",
+  filmSteps: ["Vali kaardilt väljak.", "Vajuta „Filmi mängu“ ja kirjuta, kes mängivad.", "Nõustu ja alusta otsepilti. Lingi vaatajatele saad nupust „Jaga“."],
   filmYes: "Nõus, ava kaamera",
   filmNote: "Video on näha ainult neile, kellele saadad lingi. Seda ei salvestata. Kui ekraan lukustub või lähed teise rakendusse, siis pilt seiskub.",
   filmMore: "Kuidas EasySportStream videoga ümber käib",
