@@ -209,7 +209,7 @@ function route() {
     if (m[2] === "/silt") return signPage(c);
     if (m[2] === "/m") {
       const g = m[3] && loadGames(c[0]).find((x) => x.id.startsWith(m[3]));
-      if (g) return scorePage(c, g);
+      if (g) { const film = toFilm && canFilm(g.sport); toFilm = false; scorePage(c, g); return film ? filmPage(c, g) : undefined; }
       if (m[3]) return go(`/v/${c[0]}`);
       return playPage(c);
     }
@@ -224,7 +224,9 @@ function levelBox(c) {
   const n = activity.get(c[0])?.matches ?? 0, l = level(n);
   return h("div", { class: "level" }, h("strong", {}, `${"★".repeat(l.n)}${"☆".repeat(5 - l.n)} ${t("levels")[l.n]}`), h("div", { class: "small" }, [n && t("played")(n), l.next && t("next")(l.next)].filter(Boolean).join(" · ")));
 }
+let toFilm = false; // "Film the match" was chosen before there was a game: the camera is next once it is made
 async function courtPage(c) {
+  toFilm = false;
   const mine = seq, list = h("div", {}, h("p", { class: "soft" }, "…")), now = h("div", { "aria-live": "polite" });
   let playing = "";
   const drawNow = () => {
@@ -244,7 +246,7 @@ async function courtPage(c) {
     unfinished.length ? h("div", { class: "unfinished" }, unfinished.map((g) => h("button", { class: "second", onclick: () => go(gamePath(c[0], g)) }, `${t("resume")} · ${g.label ? `${g.label} · ` : ""}${g.a} ${g.sa}:${g.sb} ${g.b}`))) : null,
     h("div", { class: "row" },
       h("a", { class: "second", href: `https://www.google.com/maps/dir/?api=1&destination=${c[1]},${c[2]}`, target: "_blank", rel: "noopener" }, t("dir")),
-      h("a", { class: "second", href: `${CAMERA}/`, target: "_blank", rel: "noopener" }, t("film"))),
+      filmOpen() && !(flagsOf(c) & SCHOOL) && h("button", { class: "second", onclick: () => { toFilm = true; go(`/v/${c[0]}/m`); } }, t("film"))),
     flagsOf(c) & HALL ? h("p", { class: "soft small" }, t("access")) : null,
     now,
     levelBox(c),
@@ -621,8 +623,10 @@ function infoPage() {
 }
 
 addEventListener("popstate", () => { closeCam(); route(); });
+let filmingIsOn = false;
 { // skoor.ee/?film=<code> opens filming on this phone while it is being tried out
   const q = new URLSearchParams(location.search), code = q.get("film");
+  if (code && code !== "0") filmingIsOn = true;
   if (code) { mem.set("film", code === "0" ? null : code.slice(0, 40)); q.delete("film"); history.replaceState(null, "", location.pathname + (q.size ? `?${q}` : "") + location.hash); }
 }
 const [list, register] = await Promise.all([fetch("/courts.json").then((r) => r.json()),
@@ -631,4 +635,5 @@ const [list, register] = await Promise.all([fetch("/courts.json").then((r) => r.
 const everything = allCourts(list.courts, register);
 courts = everything.courts; aliases = everything.aliases; hasRegister = !!register; byCode = new Map(courts.map((c) => [c[0], c]));
 drawTop(); startMap(); route();
+if (filmingIsOn) { if (location.pathname === "/") show(head(t("filmOn"), null, () => go("/")), h("ol", {}, t("filmSteps").map((x) => h("li", {}, x)))); else toast(t("filmOn")); }
 pollActive();

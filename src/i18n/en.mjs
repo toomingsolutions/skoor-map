@@ -31,6 +31,8 @@ export default {
   quitAsk: "Cancel the match? The score will not be saved.",
   filmHow: "The camera opens behind the scoreboard. You keep score as usual, and viewers see it in the video. No account is needed: one video lasts up to 10 minutes for free, and up to 10 people can watch at a time.",
   filmAgree: "I am at least 18. The players know that they are filmed and shown live. If children play, their parents have agreed.",
+  filmOn: "Filming is open on this phone",
+  filmSteps: ["Choose a court on the map.", "Press “Film the match” and write who is playing.", "Agree and go live. “Share” gives you the link for viewers."],
   filmYes: "Agreed, open the camera",
   filmNote: "Only people you send the link to can see the video. It is not saved. If the screen locks or you switch to another app, the picture stops.",
   filmMore: "How EasySportStream handles video",

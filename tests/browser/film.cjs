@@ -11,12 +11,14 @@ const LOCAL = 'http://localhost:8840', SITE = 'https://skoor.ee';
   const until = async (name, f, ms = 40000) => { const t = Date.now(); let v; while (Date.now() - t < ms) { v = await f().catch((e) => String(e)); if (v === true) { console.log('PASS', name, `${Date.now() - t} ms`); return true; } await p.waitForTimeout(250); } console.log('FAIL', name, v); await shot(p, 'fail'); return false; };
   const bar = () => p.textContent('#cambar');
   try {
-    await p.goto(`${SITE}/v/5YTG/m`); await p.waitForSelector('#sp');
-    await p.selectOption('#sp', 'tennis'); await p.fill('#na', 'Mari'); await p.fill('#nb', 'Jaan'); await p.click('.main:visible'); await p.waitForSelector('.tap');
-    console.log(await p.locator('.camera').count() === 0 ? 'PASS' : 'FAIL', 'no camera button without the code');
-    await p.goto(`${SITE}/v/5YTG?film=${process.env.CODE}`); await p.waitForTimeout(800); console.log(/film=/.test(p.url()) ? 'FAIL' : 'PASS', 'the code leaves the address');
-    await p.click('.unfinished button'); await p.waitForSelector('.camera'); await p.click('.side.home .tap');
-    await p.click('.camera'); await p.waitForSelector('.main:visible'); await shot(p, '1-ask'); await p.click('.main:visible');
+    const film = () => p.locator('#panel button', { hasText: 'Filmi mängu' });
+    await p.goto(`${SITE}/v/5YTG`); await p.waitForSelector('.main:visible'); console.log(await film().count() === 0 ? 'PASS' : 'FAIL', 'no film button without the code');
+    // As a person does it: the link opens the front page, then a court, then its button.
+    await p.goto(`${SITE}/?film=${process.env.CODE}`); await until('the link says what to do', async () => /Filmimine on selles telefonis avatud/.test(await p.textContent('#panel'))); await shot(p, '0-link');
+    console.log(/film=/.test(p.url()) ? 'FAIL' : 'PASS', 'the code leaves the address');
+    await p.goto(`${SITE}/v/5YTG`); await film().click(); await p.waitForSelector('#sp');
+    await p.selectOption('#sp', 'tennis'); await p.fill('#na', 'Mari'); await p.fill('#nb', 'Jaan'); await p.click('.main:visible');
+    await p.waitForSelector('text=Nõus, ava kaamera'); await shot(p, '1-ask'); await p.click('.main:visible'); await p.click('.side.home .tap');
     await until('the camera page is ready', async () => /Alusta otsepilti/.test(await bar()) || bar()); await shot(p, '2-ready');
     await p.click('#cambar .go');
     if (!await until('live', async () => /OTSE/.test(await bar()) || bar(), 60000)) return;
