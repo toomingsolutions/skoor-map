@@ -72,7 +72,7 @@ async function pollActive() {
     const mine = new Map(activity);
     setActivity(rows);
     for (const [code, a] of mine) if (Date.now() - (justSaved.get(code) ?? 0) < 90_000 && (activity.get(code)?.matches ?? 0) < a.matches) activity.set(code, a);
-    if (JSON.stringify([...activity]) !== before) { refresh(); drawTally(); }
+    if (JSON.stringify([...activity]) !== before) { refresh(); drawTally(); if (location.pathname === "/edetabel") topPage(); }
   } catch { /* offline: try again later */ }
 }
 const liveGeo = () => ({ type: "FeatureCollection", features: [...new Set(liveGames.map((g) => g.court))].map((k) => byCode.get(k)).filter(Boolean).map((c) => ({ type: "Feature", geometry: { type: "Point", coordinates: [c[2], c[1]] }, properties: { code: c[0] } })) });
@@ -264,11 +264,11 @@ function drawTop() {
       h("button", { class: "find", "aria-label": t("search"), title: t("search"), onclick: () => go("/otsi") }, searchIcon()),
       h("button", { class: "near", onclick: near }, t("near"))),
     h("div", { class: "chips" }, chip(-1, t("all")), favs.size > 0 && chip(-3, `★ ${t("favs")}`), courts.some((c) => flagsOf(c) & HALL) && chip(-2, t("halls")), SPORTS.map((_, i) => i).filter((i) => counts[i] > 5 && SPORTS[i][0] !== "other").sort((a, b) => counts[b] - counts[a]).map((i) => chip(i, sportName(i)))),
-    h("div", { class: "under" }, h("button", { class: "tally whole", id: "whole", hidden: true, onclick: wholeMap }, `⤢ ${t("wholeMap")}`), h("div", { class: "tally", id: "livetally", hidden: true }), h("div", { class: "tally", id: "playedtally" }, playedText()), h("button", { class: "tally add", onclick: () => go("/lisa") }, t("add"))),
+    h("div", { class: "under" }, h("button", { class: "tally whole", id: "whole", hidden: true, onclick: wholeMap }, `⤢ ${t("wholeMap")}`), h("div", { class: "tally", id: "livetally", hidden: true }), h("button", { class: "tally", id: "playedtally", onclick: () => go("/edetabel") }, playedText()), h("button", { class: "tally add", onclick: () => go("/lisa") }, t("add"))),
   );
   drawTally();
 }
-const playedText = () => `🏆 ${t("lit")([...activity.values()].filter((a) => a.matches).length, courts.length)}${myCourts().length ? ` · ${t("mine")(myCourts().length)}` : ""}`;
+const playedText = () => `🏆 ${t("lit")([...activity.values()].filter((a) => a.matches).length, courts.length)}${myCourts().length ? ` · ${t("mine")(myCourts().length)}` : ""} ›`;
 function drawTally() {
   drawWhole();
   if ($("playedtally")) $("playedtally").textContent = playedText();
@@ -318,12 +318,25 @@ function route() {
   if (location.pathname === "/lisa") return addPage();
   if (location.pathname === "/info") return infoPage();
   if (location.pathname === "/otsi") return searchPage();
+  if (location.pathname === "/edetabel") return topPage();
   if (location.pathname === "/f") return cameraPage();
   if (location.pathname === "/makse") return paidPage();
   $("panel").hidden = $("full").hidden = true;
   if (mapGone && location.pathname === "/") noMapPage();
 }
 
+// The most played courts, from what the map knows already. Courts are ranked, never people: names are nicknames, and players may be children.
+function topPage() {
+  const gamesAt = (c) => activity.get(c[0])?.matches ?? 0, seen = (c) => c && !activity.get(c[0])?.hidden;
+  const played = courts.filter((c) => seen(c) && gamesAt(c)).sort((x, y) => gamesAt(y) - gamesAt(x) || title(x).localeCompare(title(y), "et"));
+  const mine = [...new Set(myCourts().reverse().map((x) => byCode.get(aliases[x] ?? x)))].filter(seen);
+  const row = (c, place) => h("li", {}, h("button", { class: "hit", onclick: () => go(`/v/${c[0]}`) }, h("i", {}, place), h("span", {}, h("b", {}, title(c)), h("small", {}, [c[3].slice(0, 2).map(sportName).join(", "), c[5]].filter(Boolean).join(" · "))), gamesAt(c) > 0 && h("em", {}, t("games")(gamesAt(c)))));
+  sheet(head(t("top"), t("lit")(played.length, courts.length), () => go("/")),
+    // As many games is the same place in the table.
+    played.length > 0 && h("h2", {}, t("topCourts")), h("ol", { class: "hits top" }, played.slice(0, 50).map((c) => row(c, String(1 + played.filter((x) => gamesAt(x) > gamesAt(c)).length)))),
+    mine.length > 0 && h("h2", {}, t("playedHere")), h("ul", { class: "hits top" }, mine.map((c) => row(c, "✓"))),
+    h("p", { class: "soft" }, t("topHow")), h("button", { class: "main", onclick: near }, t("near")));
+}
 function levelBox(c) {
   const n = activity.get(c[0])?.matches ?? 0, l = level(n);
   return h("div", { class: "level" }, h("strong", {}, `${"★".repeat(l.n)}${"☆".repeat(5 - l.n)} ${t("levels")[l.n]}`), h("div", { class: "small" }, [n && t("played")(n), l.next && t("next")(l.next)].filter(Boolean).join(" · ")));
