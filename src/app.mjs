@@ -624,23 +624,44 @@ function openCam(c, g, { other = false, room = null, done = null } = {}) {
 let sizes = null;
 function fitCam() {
   if (!cam) return;
-  const foot = document.querySelector("#full:not([hidden]) .foot"), sideways = !cam.g && innerWidth > innerHeight && innerHeight < 500;
+  const v = window.visualViewport, w = v?.width ?? innerWidth, high = v?.height ?? innerHeight;
+  const foot = document.querySelector("#full:not([hidden]) .foot"), sideways = !cam.g && w > high && high < 500;
   document.body.classList.toggle("sideways", sideways);
-  document.body.style.setProperty("--cam-top", `${sideways ? 0 : cam.bar.offsetHeight}px`);
-  document.body.style.setProperty("--cam-bottom", `${foot ? foot.offsetHeight : 0}px`);
+  const top = sideways ? 0 : cam.bar.offsetHeight, bottom = foot ? foot.offsetHeight : 0;
+  document.body.style.setProperty("--seen", `${high}px`);
+  document.body.style.setProperty("--cam-top", `${top}px`);
+  document.body.style.setProperty("--cam-high", `${Math.max(0, high - top - bottom)}px`);
 }
-addEventListener("resize", fitCam);
+// An iPhone being turned tells the new size late, and not always with an event: look again for a moment.
+const fitSoon = () => { fitCam(); for (const ms of [100, 300, 700, 1500]) setTimeout(fitCam, ms); };
+addEventListener("resize", fitSoon); window.visualViewport?.addEventListener("resize", fitSoon); matchMedia("(orientation: landscape)").addEventListener("change", fitSoon);
 // Another phone films: its picture stands behind the score here, without sound (the phones are next to each other). It can be hidden, to spare mobile data.
 const wantsPicture = () => mem.get("picture") !== "0";
 function drawPicture() {
   const want = cam?.other && cam.now.other === "live" && cam.g.room && wantsPicture();
   if (want && !cam.picture) {
     cam.picture = h("div", { id: "picture" }, h("iframe", { src: `${CAMERA}/w/${cam.g.room.split(".")[0]}#in=${encodeURIComponent(location.origin)}`, allow: "autoplay", title: t("filmOtherOn") }));
+    cam.picture.append(cam.pictureNote = h("p", { class: "picnote", role: "status" }, t("pictureStarts")));
+    cam.pictureAt = Date.now(); cam.pictureTries = (cam.pictureTries ?? 0) + 1;
     document.body.append(cam.picture);
   } else if (!want && cam?.picture) { cam.picture.remove(); cam.picture = null; }
   document.body.classList.toggle("filming", !!cam && (!cam.other || !!cam.picture));
   fitCam();
 }
+// It says every second how it is. One that stays away is opened again, a little later each time.
+addEventListener("message", (e) => {
+  if (!cam?.picture || e.origin !== CAMERA || e.data?.from !== "ess-picture" || e.source !== cam.picture.firstChild.contentWindow) return;
+  const { state } = e.data;
+  cam.picture.classList.toggle("tap", state === "tap");
+  cam.pictureNote.hidden = state === "moving" || state === "tap";
+  if (state === "moving") { cam.pictureAt = Date.now(); cam.pictureTries = 0; }
+});
+setInterval(() => {
+  if (!cam?.picture) return;
+  const away = Date.now() - cam.pictureAt;
+  if (away > 4000 && !cam.picture.classList.contains("tap")) { cam.pictureNote.hidden = false; cam.pictureNote.textContent = t(away > 12000 || cam.pictureTries > 1 ? "pictureSlow" : "pictureStarts"); }
+  if (away > 15000 * Math.min(4, cam.pictureTries || 1) && !cam.picture.classList.contains("tap")) { const tries = cam.pictureTries; cam.picture.remove(); cam.picture = null; cam.pictureTries = tries; drawPicture(); }
+}, 1000);
 const toCam = (what) => cam?.box.firstChild.contentWindow?.postMessage({ to: "ess-film", ...what }, CAMERA);
 // Leaving the page keeps the link to another phone (`g.room`), so that the score goes on when the game is opened again.
 function closeCam() {
@@ -679,7 +700,7 @@ const filmSays = (m) => t("filmSays")[m.code] ?? (m.text || t("filmSays").offlin
 const spent = (m) => ["free_over", "guest_used", "guest_full"].includes(m.code);
 function drawCam() {
   if (!cam) return;
-  const m = cam.now, live = m.state === "live", key = JSON.stringify([m.state, m.code, m.left, m.viewers, m.link, m.idle, m.other, m.score, wantsPicture(), lang]);
+  const m = cam.now, live = m.state === "live", key = JSON.stringify([m.state, m.code, m.left, m.viewers, m.link, m.idle, m.other, m.score, cam.why, wantsPicture(), lang]);
   if (key === cam.drawn) return;
   cam.drawn = key;
   const button = (label, on, cls = "") => h("button", { class: cls, onclick: on }, label);
@@ -689,12 +710,13 @@ function drawCam() {
   const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   const counted = t("watching")(m.viewers ?? 0);
   const row = cam.other ? [m.other === "live" ? h("b", { class: "onair" }, "● VIDEO") : null, h("span", { class: "camtext" }, m.other === "live" ? counted : t("filmOtherWait")), m.other === "live" ? button(t(wantsPicture() ? "pictureOff" : "pictureOn"), () => { mem.set("picture", wantsPicture() ? "0" : null); drawPicture(); drawCam(); }) : button("QR", () => otherPhonePage(cam.c, cam.g)), share, off]
-    : live ? [h("b", { class: "onair" }, `● ${t("onAir")}`), h("span", { class: "camtext" }, [m.left != null && mmss(m.left), counted].filter(Boolean).join(" · ")), share, turn, off]
+    : live ? [h("b", { class: "onair" }, `● ${t("onAir")}`), h("span", { class: "camtext" }, m.left != null && h("button", { class: `time${m.left <= 60 ? " soon" : ""}`, "aria-expanded": String(!!cam.why), onclick: () => { cam.why = !cam.why; drawCam(); } }, t("freeLeft")(mmss(m.left)), h("i", { "aria-hidden": "true" }, "?")), h("span", {}, counted)), share, turn, off]
     : m.state === "ready" ? [button(cam.was ? t("filmAgain") : t("filmStart"), () => toCam({ do: "start" }), "go"), share, off]
       : [h("span", { class: "camtext" }, t("filmWait")), off];
   const s = !cam.g && m.score; // the phone that only films sees the score too
+  const longer = [h("b", {}, t("longerTitle")), h("span", {}, t("longer")), button(t("close"), () => { cam.why = false; drawCam(); })];
   const say = m.idle != null ? [t("filmIdle")(mmss(m.idle)), button(t("filmKeep"), () => toCam({ do: "keep" }), "go")]
-    : !live && spent(m) ? [filmSays(m), h("a", { href: `${CAMERA}/pro`, target: "_blank", rel: "noopener" }, t("filmPro"))]
+    : live && cam.why ? longer : !live && spent(m) ? [filmSays(m)]
       : !live && t("filmSays")[m.code] ? [filmSays(m)] : null;
   cam.bar.replaceChildren(h("div", { class: "camrow" }, ...row.filter(Boolean)), ...(say ? [h("div", { class: "camsay", role: "status" }, ...say)] : []), ...(s ? [h("div", { class: "camscore" }, h("span", {}, s.home), h("b", {}, `${s.hs}:${s.as}`), h("span", {}, s.away), s.line && h("small", {}, s.line))] : []));
 }
