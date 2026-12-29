@@ -400,7 +400,11 @@ async function sendLive(c, g) {
   sending = true;
   const sent = post(c[0], g.live ? "live" : "score", wire(g));
   inFlight = sent.catch(() => {});
-  try { await sent; } catch (e) { if (g.live && e.code && e.code !== "slow_down") { g.live = false; mem.set(gameKey(c[0], g), JSON.stringify(g)); $("golive")?.setAttribute("aria-pressed", "false"); toast(t(e.code === "name" ? "badName" : "liveFail")); } }
+  try {
+    const { video } = await sent;
+    if (video === "pro" && !g.filmPro) { g.filmPro = true; mem.set(gameKey(c[0], g), JSON.stringify(g)); alert(t("filmPro")); }
+    if (video === "ok") g.filmPro = false;
+  } catch (e) { if (g.live && e.code && e.code !== "slow_down") { g.live = false; mem.set(gameKey(c[0], g), JSON.stringify(g)); $("golive")?.setAttribute("aria-pressed", "false"); toast(t(e.code === "name" ? "badName" : "liveFail")); } }
   await new Promise((ok) => setTimeout(ok, 1200));
   sending = false;
   if (again) { const [x, y] = again; again = null; sendLive(x, y); }

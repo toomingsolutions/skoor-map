@@ -37,5 +37,9 @@ export async function createMatch(game, state, court) {
 }
 export async function sendScore(film, game, state, clock) {
   const r = await call(`/${encodeURIComponent(film.match)}`, "PUT", matchScore(game, state, clock, Date.now()), { "x-edit-token": film.key });
-  if (!r.ok) throw new Error(`score ${r.status} ${(await r.text()).slice(0, 120)}`);
+  if (r.ok) return "ok";
+  const text = await r.text();
+  // The filming account is free and its free minutes are over: the scorer is told, and the game here goes on.
+  if (r.status === 403 && text.includes("pro_required")) return "pro";
+  throw new Error(`score ${r.status} ${text.slice(0, 120)}`);
 }
