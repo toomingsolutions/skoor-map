@@ -63,7 +63,7 @@ export default {
   buyTest: "Katsetame veel, aga makse on päris: kaardilt võetakse 3,99 €.",
   buyPay: "Maksa",
   buyGoing: "Avan makselehte…",
-  buyAgree: "Makstes nõustud, et teenus algab kohe ja 14-päevast taganemisõigust pärast filmimise algust ei ole.",
+  buyAgree: "Teenus algab kohe pärast maksmist. Kui mõtled ümber, saad 14 päeva jooksul kogu raha tagasi, ka siis, kui oled juba filminud: kirjuta meile.",
   buyTerms: "Tingimused",
   buySeller: (who, mail) => `Müüja: ${who}, ${mail}.`,
   buyChecking: "Kontrollin makset…",

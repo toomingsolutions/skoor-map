@@ -62,7 +62,7 @@ export default {
   buyTest: "We are still trying this out, but the payment is real: 3.99 € is taken from your card.",
   buyPay: "Pay",
   buyGoing: "Opening the payment page…",
-  buyAgree: "By paying you agree that the service begins at once and that the 14-day right of withdrawal ends when you start filming.",
+  buyAgree: "The service begins as soon as you pay. If you change your mind, you get all your money back within 14 days, even if you have already filmed: just write to us.",
   buyTerms: "Terms",
   buySeller: (who, mail) => `Sold by ${who}, ${mail}.`,
   buyChecking: "Checking the payment…",
