@@ -448,7 +448,7 @@ function scorePage(c, g) {
   const side = (k, name) => {
     const n = h("strong", {}, String(g[k])), values = tapValues(g.sport);
     const add = (d) => () => { g[k] = addPoint(g[k], d); n.textContent = g[k]; keep(); };
-    return h("div", { class: "side" }, h("button", { class: "tap", onclick: add(1) }, h("span", {}, name), n),
+    return h("div", { class: `side ${k === "sa" ? "home" : "away"}` }, h("button", { class: "tap", onclick: add(1) }, h("span", {}, name), n),
       values.length > 1 && h("div", { class: "values" }, values.map((v) => h("button", { "aria-label": `${name}: +${v}`, onclick: add(v) }, `+${v}`))),
       h("button", { class: "minus", "aria-label": `${name}: ${t("minus")}`, onclick: add(-1) }, "−"));
   };
@@ -477,10 +477,10 @@ function scorePage(c, g) {
   const rally = (i, name) => {
     const n = h("strong", {}), row = h("div", { class: "setrow" }), values = g.per ? tapValues(g.sport) : [1];
     drawn[i] = [n, row];
-    return h("div", { class: "side" }, h("button", { class: "tap", onclick: () => mark(scoreMark(i, 1)) }, h("span", {}, name), n, row),
-      values.length > 1 && h("div", { class: "values" }, values.map((x) => h("button", { "aria-label": `${name}: +${x}`, onclick: () => mark(scoreMark(i, x)) }, `+${x}`))), i === 1 && endpart);
+    return h("div", { class: `side ${i ? "away" : "home"}` }, h("button", { class: "tap", onclick: () => mark(scoreMark(i, 1)) }, h("span", {}, name), n, row),
+      values.length > 1 && h("div", { class: "values" }, values.map((x) => h("button", { "aria-label": `${name}: +${x}`, onclick: () => mark(scoreMark(i, x)) }, `+${x}`))), i === 1 && !g.per && endpart);
   };
-  const undo = byRules && h("button", { "aria-label": t("undo"), title: t("undo"), onclick: () => { if (g.per && g.points.endsWith("|")) g.clock = g.clocks.pop() ?? newClock(); g.points = g.points.slice(0, -1); draw(); keep(); } }, "↩");
+  const undo = byRules && h("button", { "aria-label": t("undo"), title: t("undo"), onclick: () => { if (g.per && g.points.endsWith("|")) g.clock = g.clocks.pop() ?? newClock(); g.points = g.points.slice(0, -1); draw(); keep(); } }, "↩\uFE0E");
   // The clock: a tap starts and stops it. It runs on the time of day, so a dark screen loses nothing.
   let rang = g.per && isUp(played(g.clock, Date.now()), clockOf(g).minutes), sound;
   const clockName = h("small", {}), clockTime = h("b", {}), clock = g.per && h("button", { class: "clock", onclick: () => {
@@ -502,7 +502,7 @@ function scorePage(c, g) {
   }
   if (g.per) { const go = setInterval(() => (clock.isConnected ? drawClock() : clearInterval(go)), 250); }
   $("panel").hidden = true; $("full").hidden = false;
-  $("full").replaceChildren(...[h("div", { class: "sides" }, ...(byRules ? [rally(0, g.a), rally(1, g.b), clock].filter(Boolean) : [side("sa", g.a), side("sb", g.b)])),
+  $("full").replaceChildren(...[h("div", { class: g.per ? "sides timed" : "sides" }, ...(byRules ? [rally(0, g.a), g.per && h("div", { class: "strip" }, clock, endpart), rally(1, g.b)].filter(Boolean) : [side("sa", g.a), side("sb", g.b)])),
     mayShow && h("button", { id: "golive", "aria-pressed": String(!!g.live), onclick: (e) => {
       if (!g.live && !confirm(t("liveAsk"))) return;
       g.live = !g.live; mem.set(gameKey(c[0], g), JSON.stringify(g));
