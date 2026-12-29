@@ -12,6 +12,8 @@ export const SITE = {
   // Filming a game in the browser, with EasySportStream. While false, only phones that opened skoor.ee/?film=<code> have it. It works from the addresses
   // EasySportStream knows, so a copy of the site needs its own arrangement.
   film: true,
+  // Courts where whole matches are free for now (easysportstream's `match_rooms_halls` decides; this is only what the page says beforehand).
+  freeHalls: ["WCGW"],
   // What one whole match costs, as shown beside the button. EasySportStream sets what is really asked (lhv_prices in its Terraform): change both.
   matchPrice: "3,99 €",
   // The area the map shows and takes suggestions from.

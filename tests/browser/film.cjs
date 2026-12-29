@@ -16,9 +16,9 @@ const LOCAL = 'http://localhost:8840', SITE = 'https://skoor.ee';
     // As a person does it: the link opens the front page, then a court, then its button.
     await p.goto(`${SITE}/?film=${process.env.CODE}`); await until('the link says what to do', async () => /Filmimine on selles telefonis avatud/.test(await p.textContent('#panel'))); await shot(p, '0-link');
     console.log(/film=/.test(p.url()) ? 'FAIL' : 'PASS', 'the code leaves the address');
-    await p.goto(`${SITE}/v/5YTG`); await film().click(); await p.waitForSelector('#sp');
+    await p.goto(`${SITE}/v/5YTG`); await film().click(); await p.click('text=Muuda mängu reegleid'); await p.waitForSelector('#sp');
     await p.selectOption('#sp', 'tennis'); await p.fill('#na', 'Mari'); await p.fill('#nb', 'Jaan'); await p.click('.main:visible');
-    await p.waitForSelector('text=Nõus, ava kaamera'); await shot(p, '1-ask'); await p.click('.main:visible'); await p.click('.side.home .tap');
+    await p.waitForSelector('.inlink'); await shot(p, '1-ask'); await p.click('.inlink'); await p.click('.side.home .tap');
     await until('the camera page is ready', async () => /Alusta otsepilti/.test(await bar()) || bar()); await shot(p, '2-ready');
     await p.click('#cambar .go');
     if (!await until('live', async () => /OTSE/.test(await bar()) || bar(), 60000)) return;
