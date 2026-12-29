@@ -1,0 +1,12 @@
+const { chromium, devices } = require('playwright-core');const U='http://localhost:8840';
+const post=(a,b,ip)=>fetch(U+'/api/court/5YTG/'+a,{method:'POST',headers:{'content-type':'application/json',origin:U,...(ip?{'cf-connecting-ip':ip}:{})},body:JSON.stringify(b)}).then(async r=>r.status+' '+await r.text());
+const game=async()=>(await (await fetch(U+'/api/court/5YTG')).json()).results[0];
+(async()=>{const b=await chromium.launch({executablePath:process.env.CHROME,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const e=[];
+const mk=async()=>{const x=await b.newContext({...devices['iPhone 13']});const p=await x.newPage();p.on('pageerror',z=>e.push(String(z)));p.on('dialog',d=>d.accept());return p};const A=await mk(),V=await mk();
+const play=async(a,c)=>{await A.goto(U+'/v/5YTG/m');await A.fill('#na',a);await A.fill('#nb',c);await A.click('.main:visible');await A.click('.side.home .tap');await A.click('.done');await A.click('.main:visible');await A.waitForSelector('.res')};const btn=async p=>{await p.goto(U+'/v/5YTG');await p.waitForSelector('.res');return (await p.locator('.res li').first().locator('.meta button').allInnerTexts()).join(', ')||'(none)'};
+await play('Karud','Hundid');console.log('player sees:',await btn(A));console.log('stranger sees:',await btn(V));
+const g=await game();console.log('id leaked:', 'id' in g);console.log('stranger tries to delete:',await post('remove',{id:g.ref}),'| hide:',await post('hide',{id:g.ref}));
+await V.locator('.res .meta button').first().click();await V.waitForTimeout(700);console.log('after 1 report:',(await game()).a);await V.locator('.res .meta button').first().click();await V.waitForTimeout(700);console.log('same person twice:',(await game()).a);console.log('waiting:',await (await fetch(U+'/api/waiting')).text());
+console.log('second person:',await post('report',{ref:g.ref},'203.0.113.7'));console.log('after 2 people:',(await game()).a);
+await play('','');console.log('plain names, stranger:',await btn(V),'| player:',await btn(A));
+await A.locator('.res .meta button').first().click();await A.waitForTimeout(1200);const left=(await (await fetch(U+'/api/court/5YTG')).json()).results.length;console.log('player deleted own, games left:',left,'| count on page:',await A.innerText('.level .small'));console.log('errors',e);await b.close()})().catch(e=>{console.error(e);process.exit(1)});
