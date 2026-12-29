@@ -696,7 +696,7 @@ addEventListener("message", (e) => {
     if (m.state === "ready" || m.state === "live") camScore(g);
   }
   // What was paid for stays with the game: a reload or a closed camera loses nothing.
-  const bought = m.paid ? m.room : m.passUsed ? null : g?.paidRoom;
+  const bought = m.paid || m.passUsed ? m.room : g?.paidRoom; // also when its time is over: two more hours go to the same video
   if (g && !cam.other && (g.paidRoom ?? null) !== (bought ?? null)) { g.paidRoom = bought; mem.set(gameKey(c[0], g), JSON.stringify(g)); }
   if (g && cam.other && m.room && g.room !== m.room) { g.room = m.room; mem.set(gameKey(c[0], g), JSON.stringify(g)); }
   if (onAir() !== was && g?.live) sendLive(c, g);
@@ -707,10 +707,13 @@ addEventListener("message", (e) => {
 function forget() { const { c, g } = cam; g.room = null; mem.set(gameKey(c[0], g), JSON.stringify(g)); closeCam(); }
 // ---------- one whole match for one payment
 // Leaving for the bank's page closes the camera, so what is needed to come back is kept here meanwhile.
-const mayBuy = (m) => filmOpen() && !m.paid && !!m.room && ["ready", "live"].includes(m.state);
+const mayBuy = (m) => filmOpen() && !!m.room && ["ready", "live"].includes(m.state) && (!m.paid || paidLeft(m) <= 1800);
+// Seconds of paid time left; a phone that is not filming hears of it about once a minute.
+const paidLeft = (m) => (m.left != null ? m.left : m.passEnds ? Math.max(0, Math.round((m.passEnds - Date.now()) / 1000)) : Infinity);
+const isMore = (m) => m.paid || m.passUsed;
 const mmss = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}` : String(Math.floor(s / 60))) + `:${String(s % 60).padStart(2, "0")}`;
 function buyPage() {
-  const { c, g, now, other } = cam, room = now.room, own = !other && now.state === "live";
+  const { c, g, now, other } = cam, room = now.room, own = !other && now.state === "live", more = isMore(now), name = t(more ? "twoMore" : "wholeMatch");
   const back = () => { asking?.remove(); asking = null; };
   const go = h("button", { class: "main", onclick: () => {
     go.disabled = true; go.textContent = t("buyGoing");
@@ -718,8 +721,8 @@ function buyPage() {
     toCam({ do: "pay", code: mem.get("film") ?? undefined, lang });
   } }, `${t("buyPay")} ${SITE.matchPrice}`);
   asking?.remove();
-  asking = h("div", { class: "sheet asking", role: "dialog", "aria-modal": "true", "aria-label": t("wholeMatch") }, h("div", {}, head(`${t("wholeMatch")} ${SITE.matchPrice}`, null, back),
-    h("ul", { class: "buylist" }, t("buyList").map((x) => h("li", {}, x))), own && h("p", { class: "soft" }, t("buyStops")), !SITE.film && h("p", { class: "note" }, t("buyTest")), go,
+  asking = h("div", { class: "sheet asking", role: "dialog", "aria-modal": "true", "aria-label": name }, h("div", {}, head(`${name} ${SITE.matchPrice}`, null, back),
+    h("ul", { class: "buylist" }, t(more ? "moreList" : "buyList").map((x) => h("li", {}, x))), own && h("p", { class: "soft" }, t("buyStops")), !SITE.film && h("p", { class: "note" }, t("buyTest")), go,
     h("p", { class: "small soft" }, t("buyAgree"), " ", h("a", { href: `${CAMERA}/c/pages/terms#match-room`, target: "_blank", rel: "noopener" }, t("buyTerms")), ". ", t("buySeller")(SITE.operator, SITE.contact))));
   asking.go = go;
   document.body.append(asking);
@@ -766,14 +769,14 @@ const filmSays = (m) => t("filmSays")[m.code] ?? (m.text || t("filmSays").offlin
 const spent = (m) => ["free_over", "guest_used", "guest_full"].includes(m.code);
 function drawCam() {
   if (!cam) return;
-  const m = cam.now, live = m.state === "live", key = JSON.stringify([m.state, m.code, m.left, m.viewers, m.link, m.idle, m.other, m.score, m.paid, m.passUsed, cam.why, wantsPicture(), lang]);
+  const m = cam.now, live = m.state === "live", key = JSON.stringify([m.state, m.code, m.left, m.viewers, m.link, m.idle, m.other, m.score, m.paid, m.passUsed, m.paid && mayBuy(m), cam.why, wantsPicture(), lang]);
   if (key === cam.drawn) return;
   cam.drawn = key;
   const button = (label, on, cls = "") => h("button", { class: cls, onclick: on }, label);
   const share = m.link && button(t("share"), () => shareVideo(m.link)), off = button("✕", () => { if (cam.other) { if (confirm(t("filmOtherStop"))) { const { c, g } = cam; forget(); scorePage(c, g); } return; } if (!live || confirm(t(cam.g ? "filmStopAsk" : "filmStopJust"))) { const { c, g, done } = cam; closeCam(); if (g?.paidRoom) { g.shut = true; mem.set(gameKey(c[0], g), JSON.stringify(g)); scorePage(c, g); } done?.(); } });
   off.setAttribute("aria-label", t("filmStop"));
   const turn = button("⟲", () => toCam({ do: "flip" }), "turn"); turn.setAttribute("aria-label", t("filmTurn"));
-  const buy = mayBuy(m) && button(`${t("wholeMatch")} ${SITE.matchPrice}`, buyPage, "go");
+  const buy = mayBuy(m) && button(`${t(isMore(m) ? "twoMore" : "wholeMatch")} ${SITE.matchPrice}`, buyPage, "go");
   const counted = t("watching")(m.viewers ?? 0);
   const row = cam.other ? [m.other === "live" ? h("b", { class: "onair" }, "● VIDEO") : null, h("span", { class: "camtext" }, m.other === "live" ? counted : t("filmOtherWait")), m.other === "live" ? button(t(wantsPicture() ? "pictureOff" : "pictureOn"), () => { mem.set("picture", wantsPicture() ? "0" : null); drawPicture(); drawCam(); }) : button("QR", () => otherPhonePage(cam.c, cam.g)), share, off]
     : live ? [h("b", { class: "onair" }, `● ${t("onAir")}`), h("span", { class: "camtext" }, m.left != null && h("button", { class: `time${m.left <= 60 ? " soon" : ""}`, "aria-expanded": String(!!cam.why), onclick: () => { cam.why = !m.paid && !cam.why; drawCam(); } }, m.paid ? mmss(m.left) : t("freeLeft")(mmss(m.left)), !m.paid && h("i", { "aria-hidden": "true" }, "?")), h("span", {}, counted)), share, turn, off]
@@ -782,9 +785,9 @@ function drawCam() {
   const s = !cam.g && m.score; // the phone that only films sees the score too
   const longer = [h("b", {}, t("longerTitle")), h("span", {}, t("longer")), buy, button(t("close"), () => { cam.why = false; drawCam(); })];
   const say = m.idle != null ? [t("filmIdle")(mmss(m.idle)), button(t("filmKeep"), () => toCam({ do: "keep" }), "go")]
-    : live && cam.why && !m.paid ? longer : !live && spent(m) ? [m.passUsed ? t("passOver") : filmSays(m), buy]
-      : m.state === "ready" && !cam.other && !cam.was ? (m.paid ? [t("passReady")] : buy && [t("freeOr"), buy])
-      : cam.other && buy && (m.other === "live" || cam.why) ? [t("scorerBuys"), buy]
+    : live && m.paid && buy ? [t("passSoon"), buy] : live && cam.why && !m.paid ? longer : !live && spent(m) ? [m.passUsed ? t("passOver") : filmSays(m), buy]
+      : m.state === "ready" && !cam.other && !cam.was ? (m.paid ? [t("passReady"), buy] : m.passUsed ? [t("passOver"), buy] : buy && [t("freeOr"), buy])
+      : cam.other && buy && (m.other === "live" || cam.why || isMore(m)) ? [t(m.passUsed ? "passOver" : m.paid ? "passSoon" : "scorerBuys"), buy]
       : !live && t("filmSays")[m.code] ? [filmSays(m)] : null;
   cam.bar.replaceChildren(h("div", { class: "camrow" }, ...row.filter(Boolean)), ...(say ? [h("div", { class: "camsay", role: "status" }, ...say)] : []), ...(s ? [h("div", { class: "camscore" }, h("span", {}, s.home), h("b", {}, `${s.hs}:${s.as}`), h("span", {}, s.away), s.line && h("small", {}, s.line))] : []));
 }
