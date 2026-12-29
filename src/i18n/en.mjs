@@ -49,6 +49,8 @@ export default {
   filmOtherWait: "Waiting for the other phone…",
   filmOtherOn: "The other phone is filming",
   filmOtherStop: "Disconnect the other phone? It can go on filming, but the score in the video will not change any more.",
+  pictureOff: "Hide picture",
+  pictureOn: "Show picture",
   filmHere: "This phone films the match. The score is kept on another phone and gets into the video by itself. No account is needed: one video lasts up to 10 minutes for free, and up to 10 people can watch at a time.",
   filmStopJust: "Stop filming?",
   filmYes: "Agreed, open the camera",
