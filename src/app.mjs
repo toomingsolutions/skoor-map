@@ -217,6 +217,7 @@ function route() {
   }
   if (location.pathname === "/lisa") return addPage();
   if (location.pathname === "/info") return infoPage();
+  if (location.pathname === "/f") return cameraPage();
   $("panel").hidden = $("full").hidden = true;
 }
 
@@ -386,7 +387,7 @@ async function endLive(c, g) {
   await inFlight;
   await post(c[0], "end", { id: g.id });
 }
-const wire = (g) => ({ id: g.id, sport: g.sport, a: g.a, b: g.b, sa: g.sa, sb: g.sb, ...(g.label ? { label: g.label } : {}), ...(cam?.g === g && cam.now.state === "live" ? { filmed: true } : {}), ...(g.bestOf ? { state: replay(g) } : g.per ? { state: playPeriods(g), clock: clockOf(g) } : {}) });
+const wire = (g) => ({ id: g.id, sport: g.sport, a: g.a, b: g.b, sa: g.sa, sb: g.sb, ...(g.label ? { label: g.label } : {}), ...(cam?.g === g && onAir() ? { filmed: true } : {}), ...(g.bestOf ? { state: replay(g) } : g.per ? { state: playPeriods(g), clock: clockOf(g) } : {}) });
 function clockOf(g) {
   const st = playPeriods(g), p = period(st);
   return { n: p.n, overtime: p.overtime, of: st.rules.periods, minutes: p.overtime ? st.rules.overtimeMinutes : st.rules.minutes, ms: Math.min(10_800_000, Math.round(played(g.clock, Date.now()))), up: countsUp(g.sport), runs: g.clock.since !== null };
@@ -448,6 +449,7 @@ function scorePage(c, g) {
   awake();
   clearInterval(beat);
   beat = setInterval(() => { if (!/\/m(\/|$)/.test(location.pathname)) return clearInterval(beat); if (!document.hidden) sendLive(c, g); }, 60_000);
+  if (g.room && !cam) openCam(c, g, { other: true, room: g.room }); // the page was opened again while another phone films
   sendLive(c, g);
   const leave = () => { closeCam(); clearInterval(beat); lock?.release().catch(() => {}); go(`/v/${c[0]}`); };
   const keep = () => { mem.set(gameKey(c[0], g), JSON.stringify(g)); sendLive(c, g); };
@@ -537,63 +539,100 @@ let cam = null; // { c, g, box, bar, now, was }
 function filmPage(c, g) {
   const back = () => scorePage(c, g);
   sheet(head(t("film"), null, back), h("p", {}, t("filmHow")), h("p", {}, h("b", {}, t("filmAgree"))),
-    h("button", { class: "main", onclick: () => { openCam(c, g); back(); } }, t("filmYes")), h("button", { class: "second", onclick: back }, t("backToScore")),
+    h("button", { class: "main", onclick: () => { openCam(c, g); back(); } }, t("filmYes")),
+    h("button", { class: "second wide", onclick: () => { openCam(c, g, { other: true }); otherPhonePage(c, g); } }, t("filmOther")), h("button", { class: "second", onclick: back }, t("backToScore")),
     h("p", { class: "small soft" }, t("filmNote"), " ", h("a", { href: `${CAMERA}/c/pages/privacy#match-room`, target: "_blank", rel: "noopener" }, t("filmMore"))));
 }
-function openCam(c, g) {
+// Another phone films: it scans this, and the score goes on coming from here.
+function otherPhonePage(c, g) {
+  const box = h("div", { class: "filmqr" }, h("p", { class: "soft" }, t("filmWait")));
+  const draw = () => {
+    if (!box.isConnected && box.drawn) return removeEventListener("cam", draw);
+    if (cam?.g !== g) { removeEventListener("cam", draw); return box.isConnected && scorePage(c, g); }
+    if (cam.now.other === "live") { removeEventListener("cam", draw); toast(t("filmOtherOn")); return scorePage(c, g); }
+    if (!g.room || box.drawn) return;
+    const q = qrcode(0, "M"); q.addData(`${location.origin}/f#${g.room}`); q.make();
+    box.drawn = true; box.innerHTML = q.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
+  };
+  sheet(head(t("filmOtherTitle"), null, () => scorePage(c, g)), h("p", {}, t("filmOtherHow")), box, h("button", { class: "main", onclick: () => scorePage(c, g) }, t("backToScore")),
+    h("p", { class: "small soft" }, t("filmOtherNote")));
+  addEventListener("cam", draw); draw();
+}
+// skoor.ee/f#<room>: the phone that scanned it. It only films.
+function cameraPage() {
+  const room = location.hash.slice(1), again = () => cameraPage();
+  if (!/^[a-z2-9]{12}\.[\w-]{10,300}\.[a-f0-9]{40}$/.test(room)) { toast(t("gone404")); return go("/"); }
+  sheet(head(t("film"), null, () => go("/")), h("p", {}, t("filmHere")), h("p", {}, h("b", {}, t("filmAgree"))),
+    h("button", { class: "main", onclick: () => { $("full").hidden = true; awake(); openCam(null, null, { room, done: again }); } }, t("filmYes")),
+    h("p", { class: "small soft" }, t("filmNote"), " ", h("a", { href: `${CAMERA}/c/pages/privacy#match-room`, target: "_blank", rel: "noopener" }, t("filmMore"))));
+}
+const roomPage = (room) => { const i = room.indexOf("."); return `${CAMERA}/film/${room.slice(0, i)}#in=${encodeURIComponent(location.origin)}&pass=${encodeURIComponent(room.slice(i + 1))}`; };
+// `other`: another phone films, this one only sends the score. `room`: one that exists already. `done`: what to show when the camera is closed.
+function openCam(c, g, { other = false, room = null, done = null } = {}) {
   closeCam();
   const bar = h("div", { id: "cambar" });
-  const box = h("div", { id: "cam" }, h("iframe", { src: `${CAMERA}/c/pages/film-now`, allow: "camera; microphone; screen-wake-lock; autoplay", title: t("film") }));
-  cam = { c, g, box, bar, now: { state: "loading" }, was: false };
-  document.body.append(box, bar); document.body.classList.add("filming"); drawCam();
+  const box = h("div", { id: "cam" }, h("iframe", { src: room ? roomPage(room) : `${CAMERA}/c/pages/film-now`, allow: "camera; microphone; screen-wake-lock; autoplay", title: t("film") }));
+  cam = { c, g, box, bar, other, done, now: { state: "loading" }, was: false };
+  if (g) { g.room = room; mem.set(gameKey(c[0], g), JSON.stringify(g)); }
+  document.body.append(box, bar); document.body.classList.add("withbar"); if (other) box.classList.add("away"); else document.body.classList.add("filming");
+  drawCam();
 }
 const toCam = (what) => cam?.box.firstChild.contentWindow?.postMessage({ to: "ess-film", ...what }, CAMERA);
+// Leaving the page keeps the link to another phone (`g.room`), so that the score goes on when the game is opened again.
 function closeCam() {
   if (!cam) return;
-  const { c, g, box, bar, now } = cam;
+  const { c, g, box, bar } = cam, live = onAir();
   toCam({ do: "stop" }); cam = null;
-  if (now.state === "live" && g.live) sendLive(c, g); // the map must not go on saying that it is filmed
-  document.body.classList.remove("filming"); bar.remove(); box.hidden = true;
+  if (live && g?.live) sendLive(c, g); // the map must not go on saying that it is filmed
+  document.body.classList.remove("filming", "withbar"); bar.remove(); box.hidden = true;
   setTimeout(() => box.remove(), 800); // time to say goodbye, so that the viewers are told at once
 }
+const onAir = () => !!cam && (cam.now.state === "live" || cam.now.other === "live");
 function camScore(g) {
-  if (cam?.g !== g) return;
+  if (!g || cam?.g !== g) return;
   const k = g.per ? clockOf(g) : null;
   toCam({ do: "score", score: board(g, k && { ...k, name: t("periodName")(k.n, k.of, k.overtime) }) });
 }
 addEventListener("message", (e) => {
   if (!cam || e.origin !== CAMERA || e.source !== cam.box.firstChild.contentWindow || e.data?.from !== "ess-film") return;
-  const { g, c } = cam, before = cam.now.state, m = e.data;
+  const { g, c } = cam, before = cam.now.state, was = onAir(), m = e.data;
   if (m.state === "hello") return toCam({ do: "open", agreed: true, home: g.a, away: g.b, code: mem.get("film") ?? undefined });
   if (m.state === "refused") { closeCam(); return alert(filmSays(m)); }
   cam.now = m;
   if (m.state !== before) {
     if (m.state === "live") cam.was = true;
     if (m.state === "ready" || m.state === "live") camScore(g);
-    if ((m.state === "live") !== (before === "live") && g.live) sendLive(c, g);
   }
+  if (cam.other && m.room && g.room !== m.room) { g.room = m.room; mem.set(gameKey(c[0], g), JSON.stringify(g)); }
+  if (onAir() !== was && g?.live) sendLive(c, g);
+  if (cam.other && ["bad_link", "closed", "replaced"].includes(m.code)) { forget(); return toast(t("filmSays").room_over); } // the room is over after a day
+  dispatchEvent(new Event("cam"));
   drawCam();
 });
+function forget() { const { c, g } = cam; g.room = null; mem.set(gameKey(c[0], g), JSON.stringify(g)); closeCam(); }
 // What the camera page says, in the language of this one.
 const filmSays = (m) => t("filmSays")[m.code] ?? (m.text || t("filmSays").offline);
 const spent = (m) => ["free_over", "guest_used", "guest_full"].includes(m.code);
 function drawCam() {
   if (!cam) return;
-  const m = cam.now, live = m.state === "live", key = JSON.stringify([m.state, m.code, m.left, m.viewers, m.link, m.idle, lang]);
+  const m = cam.now, live = m.state === "live", key = JSON.stringify([m.state, m.code, m.left, m.viewers, m.link, m.idle, m.other, m.score, lang]);
   if (key === cam.drawn) return;
   cam.drawn = key;
   const button = (label, on, cls = "") => h("button", { class: cls, onclick: on }, label);
-  const share = m.link && button(t("share"), () => shareVideo(m.link)), off = button("✕", () => { if (!live || confirm(t("filmStopAsk"))) closeCam(); });
+  const share = m.link && button(t("share"), () => shareVideo(m.link)), off = button("✕", () => { if (cam.other) { if (confirm(t("filmOtherStop"))) { const { c, g } = cam; forget(); scorePage(c, g); } return; } if (!live || confirm(t(cam.g ? "filmStopAsk" : "filmStopJust"))) { const { done } = cam; closeCam(); done?.(); } });
   off.setAttribute("aria-label", t("filmStop"));
   const turn = button("⟲", () => toCam({ do: "flip" }), "turn"); turn.setAttribute("aria-label", t("filmTurn"));
   const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-  const row = live ? [h("b", { class: "onair" }, `● ${t("onAir")}`), h("span", { class: "camtext" }, [m.left != null && mmss(m.left), t("watching")(m.viewers ?? 0)].filter(Boolean).join(" · ")), share, turn, off]
+  const counted = t("watching")(m.viewers ?? 0);
+  const row = cam.other ? [m.other === "live" ? h("b", { class: "onair" }, "● VIDEO") : null, h("span", { class: "camtext" }, m.other === "live" ? counted : t("filmOtherWait")), m.other !== "live" && button("QR", () => otherPhonePage(cam.c, cam.g)), share, off]
+    : live ? [h("b", { class: "onair" }, `● ${t("onAir")}`), h("span", { class: "camtext" }, [m.left != null && mmss(m.left), counted].filter(Boolean).join(" · ")), share, turn, off]
     : m.state === "ready" ? [button(cam.was ? t("filmAgain") : t("filmStart"), () => toCam({ do: "start" }), "go"), share, off]
       : [h("span", { class: "camtext" }, t("filmWait")), off];
+  const s = !cam.g && m.score; // the phone that only films sees the score too
   const say = m.idle != null ? [t("filmIdle")(mmss(m.idle)), button(t("filmKeep"), () => toCam({ do: "keep" }), "go")]
     : !live && spent(m) ? [filmSays(m), h("a", { href: `${CAMERA}/pro`, target: "_blank", rel: "noopener" }, t("filmPro"))]
-      : !live && m.state !== "loading" && t("filmSays")[m.code] ? [filmSays(m)] : null;
-  cam.bar.replaceChildren(h("div", { class: "camrow" }, ...row.filter(Boolean)), ...(say ? [h("div", { class: "camsay", role: "status" }, ...say)] : []));
+      : !live && t("filmSays")[m.code] ? [filmSays(m)] : null;
+  cam.bar.replaceChildren(h("div", { class: "camrow" }, ...row.filter(Boolean)), ...(say ? [h("div", { class: "camsay", role: "status" }, ...say)] : []), ...(s ? [h("div", { class: "camscore" }, h("span", {}, s.home), h("b", {}, `${s.hs}:${s.as}`), h("span", {}, s.away), s.line && h("small", {}, s.line))] : []));
 }
 async function shareVideo(url) {
   try { if (navigator.share) return await navigator.share({ title: t("shareTitle"), url }); await navigator.clipboard.writeText(url); toast(t("copied")); } catch (e) { if (e.name !== "AbortError") prompt(t("share"), url); }
