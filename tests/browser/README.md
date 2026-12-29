@@ -4,4 +4,4 @@ By hand for now, against a local copy: `npm run dev` with an empty database (`rm
 `CHROME=/path/to/chrome-headless-shell node tests/browser/layout.cjs`. Needs `playwright-core`. They print what they see; read it.
 
 `layout` looks for things lying on top of each other in five kinds of game at five screen sizes. `clock`, `rules` and `sets` play games, `live` times
-the live scores, `film` sends a score to EasySportScore (read its first line), `doubles` opens a merged court by its old code, `reports` checks who may hide or delete a game.
+the live scores, `film` films with a made-up camera through the real EasySportStream (`CODE=` the test code; it uses up one of the day's free videos), `doubles` opens a merged court by its old code, `reports` checks who may hide or delete a game.

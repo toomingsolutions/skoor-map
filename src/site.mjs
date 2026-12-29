@@ -9,8 +9,9 @@ export const SITE = {
   contact: "info@skoor.ee",
   // Where people find the source of the version you run (the AGPL asks for it).
   source: "https://github.com/toomingsolutions/skoor-map",
-  // Whether a score kept here goes into the video filmed with EasySportStream. On once both of its apps can take a match from the link.
-  filmScore: false,
+  // Filming a game in the browser, with EasySportStream. While false, only phones that opened skoor.ee/?film=<code> have it. It works from the addresses
+  // EasySportStream knows, so a copy of the site needs its own arrangement.
+  film: false,
   // The area the map shows and takes suggestions from.
   area: { west: 21.3, south: 57.4, east: 28.4, north: 59.95 },
   // scripts/courts.mjs refuses to write fewer courts than this: a guard against a half-empty answer.

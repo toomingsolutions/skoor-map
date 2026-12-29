@@ -8,7 +8,7 @@ import { checkSuggestion } from "../src/suggest.mjs";
 import en from "../src/i18n/en.mjs";
 import et from "../src/i18n/et.mjs";
 import { allCourts, distinctNames, faults, mergeDoubles } from "../src/courts.mjs";
-import { canFilm, filmLink, matchScore, newMatch } from "../src/film.mjs";
+import { board, canFilm } from "../src/film.mjs";
 import { HALL, SCHOOL, flagsOf, withRegister } from "../src/flags.mjs";
 import { plainNames } from "../src/names.mjs";
 import { checkClock, clockNow, face, newClock, played, startStop } from "../src/clock.mjs";
@@ -177,16 +177,14 @@ test("the real courts have no doubles and no shared names", () => {
   assert.deepEqual(faults(allCourts(courts, null)), []);
   if (existsSync(new URL("../public/register.json", import.meta.url))) assert.deepEqual(faults(allCourts(courts, read("../public/register.json"))), []);
 });
-test("filming: the link, and the score as EasySportScore takes it", () => {
-  assert.equal(filmLink("ice_hockey"), "https://easysportstream.com/ulink/stream?sport=hockey");
-  assert.equal(new URL(filmLink("tennis", { match: "m1", key: "edit_k" })).search, "?sport=tennis", "the key is not sent to a server");
+test("filming: the score as the video shows it", () => {
   assert.ok(!canFilm("chess"));
-  const g = { sport: "basketball", a: "Karud", b: "Hundid", sa: 5, sb: 3 };
-  assert.deepEqual(newMatch(g, null, "Väljak 2"), { homeTeam: "Karud", awayTeam: "Hundid", sport: "basketball", sportType: "simple", courtName: "Väljak 2" });
-  assert.deepEqual(matchScore(g, null, { up: false, minutes: 10, ms: 61_400, runs: true }, 7).matchClock, { mode: "countDown", periodSeconds: 600, baseSeconds: 61, startedAt: 7 });
-  const st = replay(game("tennis", 3, "hhha")), t = { ...g, sport: "tennis" };
-  assert.equal(newMatch(t, st).ruleSet, "tennis");
-  assert.deepEqual([matchScore(t, st, null, 0).points, matchScore(t, st, null, 0).sets], [[3, 1], [[0, 0]]]);
-  const v = matchScore({ ...g, sport: "volleyball" }, replay(game("volleyball", 3, "hah|h")), null, 0);
-  assert.deepEqual([v.sets, v.points], [[[2, 1], [1, 0]], undefined]);
+  const g = { a: "Karud", b: "Hundid", sa: 5, sb: 3 }, two = (b) => [b.hs, b.as, b.line];
+  assert.deepEqual(board({ ...g, sport: "floorball" }), { home: "Karud", away: "Hundid", hs: 5, as: 3, line: "", clock: null });
+  assert.deepEqual(two(board({ ...g, ...game("tennis", 3, "hhha") })), [0, 0, "0:0 · 40:15"]);
+  assert.deepEqual(two(board({ ...g, ...game("tennis", 3, "hhhh".repeat(6) + "a") })), [1, 0, "6:0 0:0 · 0:15"]);
+  assert.deepEqual(two(board({ ...g, ...game("volleyball", 3, "hah|h") })), [1, 0, "2:1 1:0"]);
+  assert.deepEqual(two(board({ ...g, ...game("table_tennis", 1, "hha") })), [2, 1, ""]);
+  const b = board({ ...g, sport: "basketball", per: { periods: 4, minutes: 10 }, points: "jb" }, { ms: 61_400, minutes: 10, up: false, runs: true, name: "1/4" });
+  assert.deepEqual([...two(b), b.clock], [3, 2, "1/4", { ms: 61_400, runs: true, up: false, len: 10 }]);
 });
