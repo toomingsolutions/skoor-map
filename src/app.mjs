@@ -391,16 +391,22 @@ function wrongPage(c) {
 function signPage(c) {
   const url = `https://${SITE.host}/v/${c[0]}`, q = qrcode(0, "Q");
   q.addData(url); q.make();
-  const L = T[SITE.signLanguage], box = h("div", { class: "a4qr" }), lines = h("div");
+  const L = T[SITE.signLanguage], films = !(flagsOf(c) & SCHOOL) && c[3].some((i) => canFilm(SPORTS[i][0])), says = (l) => l[films ? "signFilms" : "signScores"], box = h("div", { class: "a4qr" }), lines = h("div");
   box.innerHTML = q.createSvgTag({ cellSize: 8, margin: 0, scalable: true }); // library output, no user text
   lines.innerHTML = '<svg class="a4lines" viewBox="0 0 210 297" aria-hidden="true"><path d="M7 7H203V290H7ZM7 148.5H36M174 148.5H203M7 37a30 30 0 0 0 30-30M203 37a30 30 0 0 1-30-30M7 260a30 30 0 0 1 30 30M203 260a30 30 0 0 0-30 30"/></svg>';
   const name = c[4] || `${c[3].slice(0, 2).map((i) => SPORTS[i][SITE.signLanguage === "et" ? 1 : 2]).join(" / ")}, ${c[5]}`;
+  // Nine small ones to a sheet: for a post or a door, cut out and laminated. The big one stays for a wall.
+  const small = () => { const qr = h("div", { class: "s9qr" }); qr.innerHTML = box.innerHTML; return h("div", { class: "s9" }, h("div", { class: "s9brand" }, h("img", { src: "/icon.svg", alt: "" }), SITE.name), h("div", { class: "s9title" }, says(L)), qr, h("div", { class: "s9addr" }, `${SITE.host}/v/${c[0]}`), h("div", { class: "s9name" }, name), h("div", { class: "s9foot" }, `${L.signDo} ${L.freeShort}`, h("br"), h("span", { lang: "en" }, `${says(en)}: ${en.signDo}`))); };
+  const size = (big) => { document.body.classList.toggle("bigsign", big); pick.forEach((b, i) => b.setAttribute("aria-pressed", String(!!i === big))); };
+  const pick = [h("button", { class: "chip pick", onclick: () => size(false) }, t("signSmall")), h("button", { class: "chip pick", onclick: () => size(true) }, t("signBig"))];
   sheet(h("div", { class: "sign" },
-    h("div", { class: "noprint" }, h("button", { class: "link", onclick: () => go(`/v/${c[0]}`) }, `← ${t("back")}`), h("button", { class: "main", onclick: () => print() }, t("print")), h("p", { class: "small soft" }, `${t("signPrint")} ${t("ask")}`)),
+    h("div", { class: "noprint" }, h("button", { class: "link", onclick: () => go(`/v/${c[0]}`) }, `← ${t("back")}`), h("div", { class: "chips", style: "margin-top:10px" }, pick), h("button", { class: "main", onclick: () => print() }, t("print")), h("p", { class: "small soft" }, `${t("signPrint")} ${t("ask")}`)),
     h("div", { class: "a4wrap" }, h("div", { class: "a4", lang: SITE.signLanguage }, lines,
-      h("div", { class: "a4brand" }, h("img", { src: "/icon.svg", alt: "" }), SITE.name), h("div", { class: "a4title" }, L.scan), h("div", { class: "a4sub" }, L.signDo, h("br"), L.signWhy), box,
+      h("div", { class: "a4brand" }, h("img", { src: "/icon.svg", alt: "" }), SITE.name), h("div", { class: "a4title" }, says(L)), h("div", { class: "a4sub" }, L.signDo), box,
       h("div", { class: "a4addr" }, `${SITE.host}/v/${c[0]}`), h("div", { class: name.length > 36 ? "a4name long" : "a4name" }, name),
-      h("div", { class: "a4foot" }, L.free, h("br"), h("span", { lang: "en" }, en.signShort), h("br"), SITE.contact)))));
+      h("div", { class: "a4foot" }, L.free, h("br"), h("span", { lang: "en" }, `${says(en)}: ${en.signDo}`), h("br"), SITE.contact))),
+    h("div", { class: "s9sheet", lang: SITE.signLanguage }, Array.from({ length: 9 }, small))));
+  size(false);
 }
 
 // ---------- playing: the match lives on this phone until it is saved
