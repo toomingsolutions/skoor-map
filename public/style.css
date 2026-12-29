@@ -63,6 +63,8 @@ input,select,textarea{width:100%;min-height:50px;border:1.5px solid #aebbb4;bord
 .timed .values{padding-bottom:7px}.timed .values button{height:40px}.strip{padding:4px 10px}.clock{padding:2px 14px 3px}.clock b{font-size:24px}.strip .endset{min-height:44px}
 .sides.timed:has(+#golive) .side:first-child .tap{padding-top:46px}.timed+#golive{top:4px;min-height:40px}}
 @media(orientation:landscape){.strip{flex-direction:column}.timed .tap strong{font-size:min(16vw,30dvh)!important}.timed .tap{padding-top:0!important}}
+.icon svg{display:block;width:26px;height:26px;fill:currentColor}.foot .camera{padding:0 15px}
+.filmqr{width:min(66vw,280px)!important;height:auto!important;aspect-ratio:1;padding:14px!important;margin:16px auto!important;border:1px solid var(--line)}
 .unfinished{display:grid;gap:8px;margin:0 0 10px}.unfinished .second{border:2px solid var(--go);text-align:left;justify-content:flex-start}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .endset{position:absolute;right:14px;bottom:14px;min-height:48px;padding:0 18px;border-radius:24px;background:#0004;color:#fff;font-weight:700}

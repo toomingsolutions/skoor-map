@@ -124,6 +124,12 @@ export default {
   label: "Väljaku või mängu märge",
   labelHint: "näiteks Väljak 2",
   wholeMap: "Kogu Eesti",
+  filmHow: "Lase teisel inimesel see kood oma telefoniga skaneerida ja filmida. Skoor, mida siin loed, jõuab ise videosse.",
+  filmOpen: "Lase teisel inimesel see kood oma telefoniga skaneerida ja filmida, kuni sina skoori loed. Avaneb EasySportStream õige spordialaga.",
+  filmHere: "Ava selles telefonis",
+  filmNote: "Üks telefon ei saa korraga filmida ja skoori lugeda.",
+  backToScore: "Tagasi skoori juurde",
+  filmFail: "Skoori ei saanud videoga ühendada. Filmida saab ikka.",
   source: "Lähtekood ja kaasalöömine",
   // [pealkiri / heading, tekst / text]
   about: [
@@ -154,6 +160,10 @@ export default {
     [
       "Kaart",
       "Väljakute andmed: © OpenStreetMapi kaasautorid, litsents ODbL. Saalid ning osa väljakuid ja nimesid: Eesti spordiregistri avaandmed, CC BY 4.0, meie muudetud ja kokku pandud. Kaardipildi annab OpenFreeMap, mille server näeb kaardi laadimisel sinu IP-aadressi.",
+    ],
+    [
+      "Filmimine",
+      "Mängu filmib EasySportStream, meie teine toode. Kui valid skoori lugedes „Filmi mängu“, läheb sellele mängu nimed, skoor ja kell.",
     ],
     [
       "Kes seda teeb?",
