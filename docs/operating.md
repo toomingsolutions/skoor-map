@@ -1,9 +1,10 @@
 # Running skoor.ee
 
 `npm run deploy:skoor` (needs access to the Cloudflare account) tests, builds, migrates and deploys. Nothing deploys by itself.
-The database refused everything ("D1 DB is overloaded") from about :16 to :19:25 past the hour, seen three hours in a row on 28 and 29 December 2026, once with
-nothing deployed: not our doing, and being looked into. Pages then show the last good answers. The deploy ends only once the site has answered well for a minute.
-In the commands below `D1` stands for `npx wrangler d1 execute skoor-courts -c wrangler.skoor.jsonc --remote --command`.
+The first database (`skoor-courts`, Western Europe) refused everything ("D1 DB is overloaded") for up to three minutes, until about :19:25 past the
+hour, four hours in a row on 28 and 29 December 2026, though almost idle. An empty one in Eastern Europe, asked just as often, answered all along, so
+the data moved to `skoor-courts-east` on 29 December. The old one stays as it was. When the database is away, pages show the last good answers. The deploy ends only once the site has answered well for a minute.
+In the commands below `D1` stands for `npx wrangler d1 execute skoor-courts-east -c wrangler.skoor.jsonc --remote --command`.
 
 ## Suggestions from visitors
 
