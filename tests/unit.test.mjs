@@ -19,6 +19,7 @@ import { SITE } from "../src/site.mjs";
 import { SPORT_KEYS } from "../src/sports.mjs";
 
 const pitch = (id, tags) => ({ type: "way", id, center: { lat: 58.9, lon: 25.5 }, tags: { leisure: "pitch", ...tags } });
+import { find, makeIndex, plain } from "../src/search.mjs";
 test("private courts and non-courts are left out, printed codes are kept", () => {
   const codes = { w1: "ABCD" };
   const rows = convert([pitch(1, { sport: "soccer;basketball" }), pitch(2, { access: "private", sport: "tennis" }), pitch(3, { sport: "skateboard" }), pitch(4, {})], [{ lat: 58.9, lon: 25.5, tags: { name: "Paide" } }], codes);
@@ -187,4 +188,15 @@ test("filming: the score as the video shows it", () => {
   assert.deepEqual(two(board({ ...g, ...game("table_tennis", 1, "hha") })), [2, 1, ""]);
   const b = board({ ...g, sport: "basketball", per: { periods: 4, minutes: 10 }, points: "jb" }, { ms: 61_400, minutes: 10, up: false, runs: true, name: "1/4" });
   assert.deepEqual([...two(b), b.clock], [3, 2, "1/4", { ms: 61_400, runs: true, up: false, len: 10 }]);
+});
+test("search: any order, no dots needed, the best and the nearest first", () => {
+  const c = (code, lat, lon, name, place) => [code, lat, lon, [0], name, place];
+  const all = [c("AAAA", 59.4, 24.7, "Kristiine tenniseväljak", "Tallinn"), c("BBBB", 58.4, 26.7, "Tallinna mnt korvpalliväljak", "Tartu"), c("CCCC", 59.4, 24.8, "Järve staadion", "Tallinn"), c("DDDD", 58.9, 25.5, "", "Paide")];
+  const index = makeIndex(all, (x) => x[4], (x) => (x[0] === "DDDD" ? "Korvpall Basketball" : "")), codes = (q, o) => find(index, q, o).map((x) => x[0]).join();
+  assert.equal(plain(" Võru-Šnelli  ÕÄÖÜ "), "voru snelli oaou");
+  assert.equal(codes("jarve"), "CCCC"); assert.equal(codes("TALLINN jär"), "CCCC"); assert.equal(codes("staad järv"), "CCCC");
+  assert.equal(codes("korv paide"), "DDDD", "by sport and place, without a name"); assert.equal(codes("basket"), "DDDD");
+  assert.equal(codes("tallinn", { from: [59.4, 24.81] }), "BBBB,CCCC,AAAA", "in the name, then the nearest");
+  assert.equal(codes("tallinn", { from: [59.4, 24.81], favourite: (x) => x[0] === "AAAA" }), "BBBB,AAAA,CCCC");
+  assert.equal(codes("cccc"), "CCCC", "the code on the sign"); assert.equal(codes("  "), ""); assert.equal(codes("väljak"), "AAAA,BBBB", "inside a joined word"); assert.equal(codes("lj"), "", "two letters only begin one"); assert.equal(find(index, "t", { limit: 1 }).length, 1);
 });

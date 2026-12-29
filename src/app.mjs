@@ -10,6 +10,7 @@ import { plainNames } from "./names.mjs";
 import { retryAfter, wantsLive } from "./pace.mjs";
 import { face, isUp, newClock, played, startStop } from "./clock.mjs";
 import { addMark, addRally, countsUp, hasPeriods, hasRules, periodRules, periodSummary, playPeriods, replay, scoreMark, setPoints, shown, summary, tapValues } from "./rules.mjs";
+import { find, makeIndex } from "./search.mjs";
 import { SITE } from "./site.mjs";
 import { SPORTS } from "./sports.mjs";
 import { addPoint, level } from "./game.mjs";
@@ -98,9 +99,22 @@ setInterval(() => {
 for (const e of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(e, () => { touched = Date.now(); }, { passive: true, capture: true });
 
 // ---------- map
+// ---------- favourites: kept on this phone only
+let favs = new Set();
+const readFavs = () => { try { const m = JSON.parse(mem.get("fav")); return new Set((Array.isArray(m) ? m : []).map((x) => aliases[x] ?? x).filter((x) => byCode.has(x))); } catch { return new Set(); } };
+function starButton(c) {
+  const draw = (b) => { const on = favs.has(c[0]); b.textContent = on ? "★" : "☆"; b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", t(on ? "favOff" : "favOn")); b.title = t(on ? "favOff" : "favOn"); return b; };
+  return draw(h("button", { class: "x star", onclick: (e) => {
+    favs = readFavs(); // another tab may have changed them
+    if (!favs.delete(c[0])) { favs.add(c[0]); toast(t("favSaved")); }
+    mem.set("fav", favs.size ? JSON.stringify([...favs]) : null);
+    if (filter === -3 && !favs.size) filter = -1;
+    draw(e.currentTarget); drawTop(); refresh();
+  } }));
+}
 const geo = () => ({
   type: "FeatureCollection",
-  features: courts.filter((c) => !activity.get(c[0])?.hidden && (filter === -1 || (filter === -2 ? flagsOf(c) & HALL : c[3].includes(filter)))).map((c) => ({
+  features: courts.filter((c) => !activity.get(c[0])?.hidden && (filter === -1 || (filter === -3 ? favs.has(c[0]) : filter === -2 ? flagsOf(c) & HALL : c[3].includes(filter)))).map((c) => ({
     type: "Feature", geometry: { type: "Point", coordinates: [c[2], c[1]] },
     properties: { code: c[0], lit: activity.get(c[0])?.matches || activity.get(c[0])?.sign ? 1 : 0 },
   })),
@@ -158,6 +172,30 @@ function near() {
 
 // The courts this phone has saved a match on; the list never leaves it.
 function myCourts() { try { const m = JSON.parse(mem.get("mine")); return Array.isArray(m) ? m : []; } catch { return []; } }
+function searchIcon() {
+  const e = h("span", { class: "icon" });
+  e.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 0 1 5.2 10.4l4.4 4.4-1.4 1.4-4.4-4.4A6.5 6.5 0 1 1 10.5 4zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z"/></svg>';
+  return e;
+}
+let index = null;
+function searchPage() {
+  index ??= makeIndex(courts, (c) => c[4], (c) => [...c[3].flatMap((i) => SPORTS[i].slice(1, 3)), flagsOf(c) & HALL ? `${T.et.halls} ${T.en.halls}` : ""].join(" "));
+  const seen = (c) => !activity.get(c[0])?.hidden, box = h("div", { "aria-live": "polite" }), input = h("input", { id: "q", type: "search", enterkeyhint: "search", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: t("searchHint"), "aria-label": t("search"), value: searched });
+  const row = (c) => h("li", {}, h("button", { class: "hit", onclick: () => go(`/v/${c[0]}`) }, h("b", {}, `${favs.has(c[0]) ? "★ " : ""}${title(c)}`), h("small", {}, [c[4] && c[3].slice(0, 3).map(sportName).join(", "), c[5], liveGames.some((g) => g.court === c[0]) && `● ${t("liveNow")}`].filter(Boolean).join(" · "))));
+  const list = (name, found) => found.length > 0 && [h("h2", {}, name), h("ul", { class: "hits" }, found.map(row))];
+  const draw = () => {
+    searched = input.value;
+    const at = map?.getCenter(), found = find(index, searched, { from: at && [at.lat, at.lng], favourite: (c) => favs.has(c[0]) }).filter(seen);
+    if (searched.trim()) return box.replaceChildren(found.length ? h("ul", { class: "hits" }, found.map(row)) : h("p", { class: "soft" }, t("searchNone")));
+    const of = (codes) => codes.map((x) => byCode.get(aliases[x] ?? x)).filter((c) => c && seen(c));
+    const mine = of(myCourts().reverse()).filter((c) => !favs.has(c[0])).slice(0, 8);
+    box.replaceChildren(...[list(t("favs"), of([...favs])), list(t("playedHere"), mine), !favs.size && h("p", { class: "soft" }, t("favHint"))].flat().filter(Boolean));
+  };
+  input.addEventListener("input", draw);
+  sheet(head(t("search"), null, () => { searched = ""; go("/"); }), h("form", { onsubmit: (e) => { e.preventDefault(); const one = box.querySelector(".hit"); if (searched.trim() && one) one.click(); } }, input), box);
+  draw(); input.focus(); input.select();
+}
+let searched = "";
 function drawTop() {
   document.documentElement.lang = lang;
   const counts = SPORTS.map((_, i) => courts.reduce((n, c) => n + c[3].includes(i), 0));
@@ -166,8 +204,9 @@ function drawTop() {
     h("div", { class: "bar" }, h("a", { class: "brand", href: "/", onclick: nav }, SITE.name),
       h("button", { onclick: () => go("/info") }, t("info")),
       h("button", { onclick: () => { lang = lang === "et" ? "en" : "et"; mem.set("lang", lang); drawTop(); if (map?.isStyleLoaded()) labels(); route(); } }, lang === "et" ? "EN" : "ET"),
+      h("button", { class: "find", "aria-label": t("search"), title: t("search"), onclick: () => go("/otsi") }, searchIcon()),
       h("button", { class: "near", onclick: near }, t("near"))),
-    h("div", { class: "chips" }, chip(-1, t("all")), courts.some((c) => flagsOf(c) & HALL) && chip(-2, t("halls")), SPORTS.map((_, i) => i).filter((i) => counts[i] > 5 && SPORTS[i][0] !== "other").sort((a, b) => counts[b] - counts[a]).map((i) => chip(i, sportName(i)))),
+    h("div", { class: "chips" }, chip(-1, t("all")), favs.size > 0 && chip(-3, `★ ${t("favs")}`), courts.some((c) => flagsOf(c) & HALL) && chip(-2, t("halls")), SPORTS.map((_, i) => i).filter((i) => counts[i] > 5 && SPORTS[i][0] !== "other").sort((a, b) => counts[b] - counts[a]).map((i) => chip(i, sportName(i)))),
     h("div", { class: "under" }, h("button", { class: "tally whole", id: "whole", hidden: true, onclick: wholeMap }, `⤢ ${t("wholeMap")}`), h("div", { class: "tally", id: "livetally", hidden: true }), h("div", { class: "tally", id: "playedtally" }, playedText()), h("button", { class: "tally add", onclick: () => go("/lisa") }, t("add"))),
   );
   drawTally();
@@ -194,7 +233,7 @@ function setOwn(ref, id) { const g = ownGames(); delete g[ref]; if (id) g[ref] =
 const reportButton = (c, g) => g.a !== null && g.ref && (g.label || !plainNames(g.a, g.b)) && h("button", { onclick: async () => { if (!confirm(t("reportAsk"))) return; try { await post(c[0], "report", { ref: g.ref }); toast(t("reported")); } catch { toast(t("slow")); } } }, t("report"));
 const show = (...kids) => { $("full").hidden = true; $("panel").hidden = false; $("panel").classList.remove("low"); $("panel").replaceChildren(...kids.filter(Boolean)); $("panel").scrollTop = 0; };
 const sheet = (...kids) => { $("panel").hidden = true; $("full").hidden = false; $("full").replaceChildren(h("div", { class: "sheet" }, h("div", {}, ...kids.filter(Boolean)))); };
-const head = (text, sub, close) => h("div", { class: "head" }, h("div", {}, h("h1", {}, text), sub && h("p", { class: "soft" }, sub)), h("button", { class: "x noprint", "aria-label": t("close"), onclick: close }, "✕"));
+const head = (text, sub, close, extra) => h("div", { class: "head" }, h("div", {}, h("h1", {}, text), sub && h("p", { class: "soft" }, sub)), extra, h("button", { class: "x noprint", "aria-label": t("close"), onclick: close }, "✕"));
 
 function route() {
   seq++;
@@ -217,6 +256,7 @@ function route() {
   }
   if (location.pathname === "/lisa") return addPage();
   if (location.pathname === "/info") return infoPage();
+  if (location.pathname === "/otsi") return searchPage();
   if (location.pathname === "/f") return cameraPage();
   $("panel").hidden = $("full").hidden = true;
 }
@@ -242,7 +282,7 @@ async function courtPage(c) {
   addEventListener("live", drawNow);
   const unfinished = loadGames(c[0]);
   show(
-    head(title(c), [...c[3].map(sportName), c[5]].join(" · "), () => go("/")),
+    head(title(c), [...c[3].map(sportName), c[5]].join(" · "), () => go("/"), starButton(c)),
     h("button", { class: "main", onclick: () => go(`/v/${c[0]}/m`) }, t("play")),
     unfinished.length ? h("div", { class: "unfinished" }, unfinished.map((g) => h("button", { class: "second", onclick: () => go(gamePath(c[0], g)) }, `${t("resume")} · ${g.label ? `${g.label} · ` : ""}${g.a} ${g.sa}:${g.sb} ${g.b}`))) : null,
     h("div", { class: "row" },
@@ -673,6 +713,8 @@ const [list, register] = await Promise.all([fetch("/courts.json").then((r) => r.
   fetch("/register.json").then((r) => (r.ok && /json/.test(r.headers.get("content-type")) ? r.json() : null)).catch(() => null)]);
 const everything = allCourts(list.courts, register);
 courts = everything.courts; aliases = everything.aliases; hasRegister = !!register; byCode = new Map(courts.map((c) => [c[0], c]));
+favs = readFavs();
+addEventListener("keydown", (e) => { if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && $("full").hidden) { e.preventDefault(); go("/otsi"); } });
 drawTop(); startMap(); route();
 if (filmingIsOn) { if (location.pathname === "/") show(head(t("filmOn"), null, () => go("/")), h("ol", {}, t("filmSteps").map((x) => h("li", {}, x)))); else toast(t("filmOn")); }
 pollActive();
