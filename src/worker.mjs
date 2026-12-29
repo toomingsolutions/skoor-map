@@ -78,7 +78,7 @@ async function showLive(env, code, body) {
   if (NO_LIVE.has(code)) return json({ error: "school" }, 403);
   const { error, value: v } = checkResult(body);
   if (error) return json({ error }, 400);
-  await toVideo(env, v, body);
+  const video = await toVideo(env, v, body);
   const now = Date.now();
   if (await env.DB.prepare("SELECT 1 FROM results WHERE id = ?").bind(v.id).first()) return json({ error: "over" }, 409);
   const others = await env.DB.prepare("SELECT count(*) AS n FROM live WHERE court = ? AND at > ? AND id <> ?").bind(code, now - LIVE_FOR, v.id).first("n");
@@ -87,7 +87,7 @@ async function showLive(env, code, body) {
     `INSERT INTO live (id, ref, court, sport, a, b, sa, sb, sets, pts, clock, label, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET sa = excluded.sa, sb = excluded.sb, sets = excluded.sets, pts = excluded.pts, clock = excluded.clock, at = excluded.at WHERE court = excluded.court`,
   ).bind(v.id, crypto.randomUUID(), code, v.sport, v.a, v.b, v.sa, v.sb, v.sets, v.pts, v.clock, v.label, now).run();
-  return json({ ok: true });
+  return json({ ok: true, video });
 }
 
 async function court(env, ctx, request, code) {
@@ -107,10 +107,10 @@ async function court(env, ctx, request, code) {
 
 // The score goes on to the video. A failure there must not disturb the game here. Awaited, so that scores arrive in order.
 async function toVideo(env, value, body) {
-  if (!body.filmed) return;
+  if (!body.filmed) return undefined;
   try {
     const film = await env.DB.prepare("SELECT match, key FROM films WHERE id = ?").bind(value.id).first();
-    if (film) await sendScore(film, value, body.state, value.clock ? JSON.parse(value.clock) : null);
+    if (film) return await sendScore(film, value, body.state, value.clock ? JSON.parse(value.clock) : null);
   } catch (e) { console.warn(JSON.stringify({ level: "warn", event: "film_score_failed", message: String(e?.message) })); }
 }
 async function film(env, code, body) {
@@ -129,7 +129,7 @@ async function film(env, code, body) {
 async function save(env, ctx, request, code, body) {
   const { error, value: v } = checkResult(body);
   if (error) return json({ error }, 400);
-  await toVideo(env, v, body);
+  const video = await toVideo(env, v, body);
   const now = Date.now();
   const n = await env.DB.prepare("SELECT count(*) AS n FROM (SELECT 1 FROM results WHERE court = ? AND at > ? LIMIT ?)")
     .bind(code, now - DAY, PER_COURT_PER_DAY).first("n");
@@ -147,7 +147,7 @@ async function save(env, ctx, request, code, body) {
     // Whoever looks at the map next sees it (at this location of Cloudflare; elsewhere within the cache's minute).
     ctx.waitUntil(Promise.all(["/api/active", "/api/now"].map((p) => caches.default.delete(new Request(new URL(p, request.url))))));
   }
-  return json({ ok: true, ref: await env.DB.prepare("SELECT ref FROM results WHERE id = ?").bind(v.id).first("ref") }, 201);
+  return json({ ok: true, video, ref: await env.DB.prepare("SELECT ref FROM results WHERE id = ?").bind(v.id).first("ref") }, 201);
 }
 
 // Two different people are enough to hide a game's names; one leaves it for us to look at.
@@ -240,8 +240,7 @@ async function answer(request, env, ctx) {
   if (action === "score") { // a filmed game that is not shown live here
     const { error, value } = checkResult(body);
     if (error) return json({ error }, 400);
-    await toVideo(env, value, body);
-    return json({ ok: true });
+    return json({ ok: true, video: await toVideo(env, value, body) });
   }
   if (action === "end") {
     await env.DB.prepare("DELETE FROM live WHERE id = ? AND court = ?").bind(String(body?.id), code).run();

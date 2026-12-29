@@ -130,6 +130,7 @@ export default {
   filmNote: "Üks telefon ei saa korraga filmida ja skoori lugeda.",
   backToScore: "Tagasi skoori juurde",
   filmFail: "Skoori ei saanud videoga ühendada. Filmida saab ikka.",
+  filmPro: "Skoor jõudis videosse tasuta 15 minutit. Edasi on selleks vaja filmija telefonis EasySportStream PRO-d. Siin saad skoori edasi lugeda.",
   source: "Lähtekood ja kaasalöömine",
   // [pealkiri / heading, tekst / text]
   about: [

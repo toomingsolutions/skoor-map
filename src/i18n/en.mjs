@@ -129,6 +129,7 @@ export default {
   filmNote: "One phone cannot film and keep score at the same time.",
   backToScore: "Back to the score",
   filmFail: "The score could not be connected to the video. You can still film.",
+  filmPro: "The score went into the video free for 15 minutes. From here on, whoever films needs EasySportStream PRO for that. You can go on keeping score here.",
   source: "Source code and contributing",
   // [pealkiri / heading, tekst / text]
   about: [
