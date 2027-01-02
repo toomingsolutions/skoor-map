@@ -8,6 +8,7 @@ import { CAMERA, board, canFilm } from "./film.mjs";
 import { HALL, SCHOOL, flagsOf } from "./flags.mjs";
 import { plainNames } from "./names.mjs";
 import { retryAfter, wantsLive } from "./pace.mjs";
+import { FIELDS, MINUTES, TEAMS, clockTime, cupScore, endOf, schedule, startOf, table, winPoints } from "./cup.mjs";
 import { face, isUp, newClock, played, startStop } from "./clock.mjs";
 import { addMark, addRally, countsUp, hasPeriods, hasRules, periodRules, periodSummary, playPeriods, replay, scoreMark, setPoints, shown, summary, tapValues } from "./rules.mjs";
 import { here } from "./near.mjs";
@@ -77,7 +78,8 @@ async function pollActive() {
 }
 const liveGeo = () => ({ type: "FeatureCollection", features: [...new Set(liveGames.map((g) => g.court))].map((k) => byCode.get(k)).filter(Boolean).map((c) => ({ type: "Feature", geometry: { type: "Point", coordinates: [c[2], c[1]] }, properties: { code: c[0] } })) });
 let touched = Date.now(), asked = 0, socket = null, failed = 0, tryAt = 0;
-const pageKind = () => (document.hidden || !courts.length || /\/(m|silt)(\/|$)/.test(location.pathname) ? "busy" : location.pathname.startsWith("/v/") ? "court" : "map");
+const pageKind = () => (document.hidden || !courts.length || /\/(m|silt)(\/|$)/.test(location.pathname) ? "busy" : /^\/[vt]\//.test(location.pathname) ? "court" : "map");
+const cupHere = () => /^\/t\/([a-z2-9]{10})\/?$/.exec(location.pathname)?.[1];
 async function askNow() { asked = Date.now(); await pollLive(); }
 function connect() {
   const ws = socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ws`);
@@ -88,7 +90,7 @@ function connect() {
 function hangUp() { const ws = socket; socket = null; ws?.close(); }
 setInterval(() => {
   const now = Date.now(), code = location.pathname.slice(3, 7).toUpperCase();
-  const wants = wantsLive({ page: pageKind(), liveHere: liveGames.some((g) => g.court === code), idleMinutes: (now - touched) / 60_000 });
+  const wants = wantsLive({ page: pageKind(), liveHere: liveGames.some((g) => (cupHere() ? g.cup?.startsWith(`${cupHere()}/`) : g.court === code)), idleMinutes: (now - touched) / 60_000 });
   if (!wants) { if (socket) hangUp(); return; }
   if (!socket && now >= tryAt) connect();
   else if (socket?.readyState === 1 && now - socket.heard > 30_000 && !(socket.pinged > socket.heard)) { socket.pinged = now; socket.send("ping"); }
@@ -173,7 +175,7 @@ function startMap() {
     map.addSource("live", { type: "geojson", data: liveGeo() });
     map.addLayer({ id: "pulse", type: "circle", source: "live", paint: { "circle-color": "#e11d2e", "circle-opacity": 0.3, "circle-radius": 20 } });
     map.addLayer({ id: "livedots", type: "circle", source: "live", paint: { "circle-color": "#e11d2e", "circle-radius": 9, "circle-stroke-width": 3, "circle-stroke-color": "#fff" } });
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) setInterval(() => { if (map && liveGames.length && !document.hidden) { const w = (Date.now() % 1500) / 1500; map.setPaintProperty("pulse", "circle-radius", 10 + 18 * w); map.setPaintProperty("pulse", "circle-opacity", 0.45 * (1 - w)); } }, 60);
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) setInterval(() => { if (map && liveGames.length && !document.hidden && $("full").hidden) { const w = (Date.now() % 1500) / 1500; map.setPaintProperty("pulse", "circle-radius", 10 + 18 * w); map.setPaintProperty("pulse", "circle-opacity", 0.45 * (1 - w)); } }, 60);
     map.on("click", (e) => {
       const p = 8, box = [[e.point.x - p, e.point.y - p], [e.point.x + p, e.point.y + p]];
       const f = map.queryRenderedFeatures(box, { layers: ["livedots", "clusters", "dots"] })[0];
@@ -278,8 +280,11 @@ function drawTally() {
 // ---------- pages
 function nav(e) { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(e.currentTarget.getAttribute("href")); }
 function go(path) { if (path !== location.pathname) history.pushState(null, "", path); route(); }
-async function post(code, action, body) {
-  const r = await fetch(code ? `/api/court/${code}/${action}` : `/api/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const post = (code, action, body) => postTo(code ? `court/${code}/${action}` : action, body);
+// A game of a tournament goes to the tournament, with the key from its link.
+const postGame = (c, g, action, body) => (g.cup ? postTo(`cup/${g.cup.ref}/${action}`, { ...body, key: g.cup.key, n: g.cup.n }) : post(c[0], action, body));
+async function postTo(path, body) {
+  const r = await fetch(`/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) throw Object.assign(new Error("save"), { status: r.status, code: (await r.json().catch(() => ({}))).error });
   return r.json();
 }
@@ -300,13 +305,14 @@ function route() {
   seq++; spot = "";
   $("aim").hidden = true;
   document.title = SITE.name;
-  const m = /^\/v\/([0-9a-z]{4})(\/silt|\/filmi|\/m)?(?:\/([0-9a-f]{8}))?\/?$/i.exec(location.pathname.replace(/^(\/v\/[0-9a-z]{4})\/([1-9]\d?)(?=\/|$)/i, (_, v, n) => { spot = n; return v; }));
+  const m = /^\/v\/([0-9a-z]{4})(\/silt|\/filmi|\/turniir|\/m)?(?:\/([0-9a-f]{8}))?\/?$/i.exec(location.pathname.replace(/^(\/v\/[0-9a-z]{4})\/([1-9]\d?)(?=\/|$)/i, (_, v, n) => { spot = n; return v; }));
   if (m) {
     const asked = m[1].toUpperCase(), c = byCode.get(aliases[asked] ?? asked);
     if (c && c[0] !== asked) history.replaceState(null, "", location.pathname.replace(m[1], c[0]));
     if (!c) { toast(t("gone404")); $("panel").hidden = $("full").hidden = true; return; }
     document.title = `${title(c)} · ${SITE.name}`;
     if (m[2] === "/silt") return signPage(c);
+    if (m[2] === "/turniir") return flagsOf(c) & SCHOOL ? go(`/v/${c[0]}`) : cupForm(c);
     if (m[2] === "/filmi") return filmsAt(c) ? quickFilm(c) : go(`/v/${c[0]}`);
     if (m[2] === "/m") {
       const g = m[3] && loadGames(c[0]).find((x) => x.id.startsWith(m[3]));
@@ -316,6 +322,7 @@ function route() {
     }
     return courtPage(c);
   }
+  if (cupHere()) return cupPage(cupHere());
   if (location.pathname === "/lisa") return addPage();
   if (location.pathname === "/info") return infoPage();
   if (location.pathname === "/otsi") return searchPage();
@@ -342,24 +349,26 @@ function levelBox(c) {
   const n = activity.get(c[0])?.matches ?? 0, l = level(n);
   return h("div", { class: "level" }, h("strong", {}, `${"★".repeat(l.n)}${"☆".repeat(5 - l.n)} ${t("levels")[l.n]}`), h("div", { class: "small" }, [n && t("played")(n), l.next && t("next")(l.next)].filter(Boolean).join(" · ")));
 }
+const liveBox = (c, g) => h("div", { class: "livebox" }, h("div", { class: "small" }, h("span", { class: "dot" }), ` ${g.label ? `${g.label} · ` : ""}${t("liveNow")} · ${sportName(sportIdx(g.sport))}`, g.filmed && h("span", { class: "filmed" }, ` · 🎥 ${t("filmedNow")}`), g.clock && [" · ", liveClock(g.clock)]),
+  h("div", { class: "line" }, h("span", {}, g.a ?? t("anon")), h("b", {}, (g.pts ?? [g.sa, g.sb]).join(" : ")), h("span", {}, g.b ?? t("anon"))),
+  h("div", { class: "meta" }, setsText(g.sets) || (g.pts && g.pts[0] !== String(g.sa) ? `${g.sa}:${g.sb}` : ""), reportButton(c, g)));
 let toFilm = false; // "Film the match" was chosen before there was a game: the camera is next once it is made
 async function courtPage(c) {
   toFilm = false;
-  const mine = seq, list = h("div", {}, h("p", { class: "soft" }, "…")), now = h("div", { "aria-live": "polite" });
+  const mine = seq, list = h("div", {}, h("p", { class: "soft" }, "…")), now = h("div", { "aria-live": "polite" }), cupToday = h("div"), cupsLater = h("div");
   let playing = "";
   const drawNow = () => {
     if (mine !== seq) return removeEventListener("live", drawNow);
     const games = liveGames.filter((g) => g.court === c[0]), refs = games.map((g) => g.ref).join();
     if (playing && refs !== playing) { removeEventListener("live", drawNow); if (!games.length || refs.length < playing.length) return route(); }
     playing = refs;
-    now.replaceChildren(...games.map((g) => h("div", { class: "livebox" }, h("div", { class: "small" }, h("span", { class: "dot" }), ` ${g.label ? `${g.label} · ` : ""}${t("liveNow")} · ${sportName(sportIdx(g.sport))}`, g.filmed && h("span", { class: "filmed" }, ` · 🎥 ${t("filmedNow")}`), g.clock && [" · ", liveClock(g.clock)]),
-      h("div", { class: "line" }, h("span", {}, g.a ?? t("anon")), h("b", {}, (g.pts ?? [g.sa, g.sb]).join(" : ")), h("span", {}, g.b ?? t("anon"))),
-      h("div", { class: "meta" }, setsText(g.sets) || (g.pts && g.pts[0] !== String(g.sa) ? `${g.sa}:${g.sb}` : ""), reportButton(c, g)))));
+    now.replaceChildren(...games.map((g) => liveBox(c, g)));
   };
   addEventListener("live", drawNow);
   const unfinished = loadGames(c[0]);
   show(
     head(title(c), [spotName(), ...c[3].map(sportName), c[5]].filter(Boolean).join(" · "), () => go("/"), starButton(c)),
+    cupToday,
     h("button", { class: "main", onclick: () => go(at(c, "/m")) }, t("play")),
     unfinished.length ? h("div", { class: "unfinished" }, unfinished.map((g) => h("button", { class: "second", onclick: () => go(gamePath(c[0], g)) }, `${t("resume")} · ${g.label ? `${g.label} · ` : ""}${g.a} ${g.sa}:${g.sb} ${g.b}`))) : null,
     h("div", { class: "row" },
@@ -367,8 +376,10 @@ async function courtPage(c) {
       filmsAt(c) && h("button", { class: "second", onclick: () => go(at(c, "/filmi")) }, t("film"))),
     flagsOf(c) & HALL ? h("p", { class: "soft small" }, t("access")) : null,
     now,
+    cupsLater,
     levelBox(c),
     list,
+    !(flagsOf(c) & SCHOOL) && h("button", { class: "link", onclick: () => go(`/v/${c[0]}/turniir`) }, t("cupMake")),
     h("div", { class: "row", style: "justify-content:space-between;margin-top:12px" }, h("button", { class: "link", onclick: () => wrongPage(c) }, t("wrong")), h("button", { class: "link", onclick: () => go(`/v/${c[0]}/silt`) }, `${t("qr")} ${c[0]}`)),
   );
   drawNow();
@@ -387,8 +398,12 @@ async function courtPage(c) {
   try {
     const r = await fetch(`/api/court/${c[0]}`);
     if (!r.ok) throw 0;
-    const { results } = await r.json(); shown = results;
+    const { results, cups = [] } = await r.json(); shown = results;
     if (mine !== seq) return;
+    const day = today(), cupButton = (x, first) => h("button", { class: first ? "cupnow" : "hit", onclick: () => go(`/t/${x.ref}`) }, h("b", {}, `🏆 ${x.name}`), h("small", {}, `${first ? t("cupToday") : showDay(x.day)} · ${sportName(sportIdx(x.sport))}`));
+    cupToday.replaceChildren(...cups.filter((x) => x.day === day).map((x) => cupButton(x, true)));
+    const others = [...cups.filter((x) => x.day > day), ...cups.filter((x) => x.day < day).reverse()];
+    if (others.length) cupsLater.replaceChildren(h("h2", {}, t("cups")), h("ul", { class: "hits" }, others.map((x) => h("li", {}, cupButton(x)))));
     if (!results.length) return list.replaceChildren(h("p", { class: "soft" }, t("none")));
     list.replaceChildren(
       h("h2", {}, t("results")),
@@ -514,7 +529,7 @@ let sending = false, again = null, inFlight = Promise.resolve();
 async function endLive(c, g) {
   again = null;
   await inFlight;
-  await post(c[0], "end", { id: g.id });
+  await postGame(c, g, "end", { id: g.id });
 }
 const wire = (g) => ({ id: g.id, sport: g.sport, a: g.a, b: g.b, sa: g.sa, sb: g.sb, ...(g.label ? { label: g.label } : {}), ...(cam?.g === g && onAir() ? { filmed: true } : {}), ...(g.bestOf ? { state: replay(g) } : g.per ? { state: playPeriods(g), clock: clockOf(g) } : {}) });
 function clockOf(g) {
@@ -531,7 +546,7 @@ async function sendLive(c, g) {
   if (!g.live) return;
   if (sending) { again = [c, g]; return; }
   sending = true;
-  const sent = post(c[0], "live", wire(g));
+  const sent = postGame(c, g, "live", wire(g));
   inFlight = sent.catch(() => {});
   try {
     await sent;
@@ -544,10 +559,8 @@ let beat;
 const awake = async () => { try { lock = await navigator.wakeLock?.request("screen"); } catch { /* not allowed: fine */ } };
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !/\/(m|silt)(\/|$)/.test(location.pathname)) { touched = Date.now(); tryAt = 0; } if (!document.hidden && /\/m(\/|$)/.test(location.pathname)) awake(); });
 
-function playPage(c) {
-  const options = [...new Set([...c[3], ...SPORTS.keys()])];
-  const sport = h("select", { id: "sp" }, options.map((i) => h("option", { value: SPORTS[i][0] }, sportName(i))));
-  const a = h("input", { id: "na", maxlength: 20, placeholder: t("blue"), autocomplete: "off" }), b = h("input", { id: "nb", maxlength: 20, placeholder: t("red"), autocomplete: "off" }), live = h("input", { id: "lv", type: "checkbox" }), label = h("input", { id: "lb", maxlength: 20, placeholder: t("labelHint"), autocomplete: "off", value: spotName() });
+// How a sport is played: sets, periods or just counting. `value()`: { bestOf, to }, { per } or {}.
+function formatFields(sport) {
   const format = h("select", { id: "fm" }), formatBox = h("div", {}, h("label", { for: "fm" }, t("format")), format);
   const to = h("select", { id: "to" }), toBox = h("div", {}, h("label", { for: "to" }, t("setTo")), to);
   const count = h("select", { id: "pn" }), minutes = h("input", { id: "pm", type: "number", inputmode: "numeric", min: 1, max: 90, required: true }), periodBox = h("div", { class: "two" }, h("div", {}, h("label", { for: "pn" }, t("periods")), count), h("div", {}, h("label", { for: "pm" }, t("minutes")), minutes));
@@ -567,9 +580,18 @@ function playPage(c) {
     showFormat();
   };
   format.addEventListener("change", showFormat); sport.addEventListener("change", showSport); showSport();
+  return { fields: [formatBox, toBox, periodBox], value: () => (format.value === "p" ? { per: { periods: +count.value, minutes: Math.min(90, Math.max(1, Math.round(+minutes.value) || 1)) } } : hasRules(sport.value) && +format.value ? { bestOf: +format.value, ...(+to.value ? { to: +to.value } : {}) } : {}) };
+}
+// What a new game needs besides, to be kept by those rules.
+const begun = (format) => ({ ...format, ...(format.per ? { points: "", clock: newClock(), clocks: [] } : format.bestOf ? { points: "" } : {}) });
+function playPage(c) {
+  const options = [...new Set([...c[3], ...SPORTS.keys()])];
+  const sport = h("select", { id: "sp" }, options.map((i) => h("option", { value: SPORTS[i][0] }, sportName(i))));
+  const a = h("input", { id: "na", maxlength: 20, placeholder: t("blue"), autocomplete: "off" }), b = h("input", { id: "nb", maxlength: 20, placeholder: t("red"), autocomplete: "off" }), live = h("input", { id: "lv", type: "checkbox" }), label = h("input", { id: "lb", maxlength: 20, placeholder: t("labelHint"), autocomplete: "off", value: spotName() });
+  const rules = formatFields(sport);
   sheet(head(t("play"), [title(c), spotName()].filter(Boolean).join(" · "), () => go(at(c))),
-    h("form", { onsubmit: (e) => { e.preventDefault(); const game = { id: uuid(), sport: sport.value, a: a.value.trim() || t("blue"), b: b.value.trim() || t("red"), sa: 0, sb: 0, t: Date.now(), live: live.checked, label: label.value.trim(), ...(format.value === "p" ? { per: { periods: +count.value, minutes: Math.min(90, Math.max(1, Math.round(+minutes.value) || 1)) }, points: "", clock: newClock(), clocks: [] } : {}), ...(hasRules(sport.value) && +format.value ? { bestOf: +format.value, points: "", ...(+to.value ? { to: +to.value } : {}) } : {}) }; mem.set(gameKey(c[0], game), JSON.stringify(game)); go(gamePath(c[0], game)); } },
-      h("label", { for: "sp" }, t("sport")), sport, formatBox, toBox, periodBox, h("label", { for: "na" }, t("sideA")), a, h("label", { for: "nb" }, t("sideB")), b, h("p", { class: "small soft" }, t("nameHint")), h("label", { for: "lb" }, `${t("label")} (${t("optional")})`), label, ...(flagsOf(c) & SCHOOL ? [] : [h("label", { class: "check" }, live, h("span", {}, t("liveShow"))), h("p", { class: "small soft" }, t("liveHint"))]), h("button", { class: "main" }, t("start"))));
+    h("form", { onsubmit: (e) => { e.preventDefault(); const game = { id: uuid(), sport: sport.value, a: a.value.trim() || t("blue"), b: b.value.trim() || t("red"), sa: 0, sb: 0, t: Date.now(), live: live.checked, label: label.value.trim(), ...begun(rules.value()) }; mem.set(gameKey(c[0], game), JSON.stringify(game)); go(gamePath(c[0], game)); } },
+      h("label", { for: "sp" }, t("sport")), sport, ...rules.fields, h("label", { for: "na" }, t("sideA")), a, h("label", { for: "nb" }, t("sideB")), b, h("p", { class: "small soft" }, t("nameHint")), h("label", { for: "lb" }, `${t("label")} (${t("optional")})`), label, ...(flagsOf(c) & SCHOOL ? [] : [h("label", { class: "check" }, live, h("span", {}, t("liveShow"))), h("p", { class: "small soft" }, t("liveHint"))]), h("button", { class: "main" }, t("start"))));
 }
 const uuid = () => crypto.randomUUID();
 // From "Film the match" straight to the camera: the usual rules of the sport, and names only for those who want them.
@@ -607,7 +629,7 @@ function scorePage(c, g) {
   if (g.paidRoom && !g.shut && !cam) openCam(c, g, { room: g.paidRoom });
   if (g.room && !cam) openCam(c, g, { other: true, room: g.room }); // the page was opened again while another phone films
   sendLive(c, g);
-  const leave = () => { closeCam(); clearInterval(beat); lock?.release().catch(() => {}); go(`/v/${c[0]}`); };
+  const leave = () => { closeCam(); clearInterval(beat); lock?.release().catch(() => {}); go(g.cup ? `/t/${g.cup.ref}` : `/v/${c[0]}`); };
   const keep = () => { mem.set(gameKey(c[0], g), JSON.stringify(g)); sendLive(c, g); };
   const side = (k, name) => {
     const n = h("strong", {}, String(g[k])), values = tapValues(g.sport);
@@ -902,16 +924,16 @@ function drawCam() {
       : !live && t("filmSays")[m.code] ? [filmSays(m)] : null;
   cam.bar.replaceChildren(h("div", { class: "camrow" }, ...row.filter(Boolean)), ...(say ? [h("div", { class: "camsay", role: "status" }, ...say)] : []), ...(s ? [h("div", { class: "camscore" }, h("span", {}, s.home), h("b", {}, `${s.hs}:${s.as}`), h("span", {}, s.away), s.line && h("small", {}, s.line))] : []));
 }
-async function shareVideo(url) {
-  try { if (navigator.share) return await navigator.share({ title: t("shareTitle"), url }); await navigator.clipboard.writeText(url); toast(t("copied")); } catch (e) { if (e.name !== "AbortError") prompt(t("share"), url); }
+async function shareVideo(url, title = t("shareTitle")) {
+  try { if (navigator.share) return await navigator.share({ title, url }); await navigator.clipboard.writeText(url); toast(t("copied")); } catch (e) { if (e.name !== "AbortError") prompt(t("share"), url); }
 }
 function endPage(c, g, leave) {
-  const a = h("input", { id: "na", maxlength: 20, value: g.a }), b = h("input", { id: "nb", maxlength: 20, value: g.b });
+  const a = h("input", { id: "na", maxlength: 20, value: g.a, disabled: !!g.cup }), b = h("input", { id: "nb", maxlength: 20, value: g.b, disabled: !!g.cup });
   const save = h("button", { class: "main", onclick: async () => {
     g.a = a.value.trim(); g.b = b.value.trim(); mem.set(gameKey(c[0], g), JSON.stringify(g)); save.disabled = true; again = null;
     try {
       await inFlight;
-      const { ref } = await patiently(() => post(c[0], "result", wire(g)), () => toast(t("retrying")));
+      const { ref } = await patiently(() => postGame(c, g, "result", wire(g)), () => toast(t("retrying")));
       if (ref) setOwn(ref, g.id);
       justSaved.set(c[0], Date.now());
       g.live = false;
@@ -922,7 +944,117 @@ function endPage(c, g, leave) {
       toast(now > level(s.matches).n ? `⭐ ${t("saved")}. ${t("levels")[now]}!` : t("saved")); leave();
     } catch (e) { save.disabled = false; toast(t(e.code === "name" ? "badName" : ["slow_down", "busy"].includes(e.code) ? "slow" : "saveFail")); }
   } }, t("save"));
-  sheet(h("h1", {}, t("saveAsk")), h("p", { style: "font-size:64px;font-weight:800;margin:10px 0;text-align:center;font-variant-numeric:tabular-nums" }, `${g.sa} : ${g.sb}`), (g.bestOf || g.per) && h("p", { class: "soft", style: "text-align:center;font-size:19px" }, setsText((g.per ? periodSummary(playPeriods(g)) : summary(replay(g))).sets)), h("label", { for: "na" }, t("sideA")), a, h("label", { for: "nb" }, t("sideB")), b, h("p", { class: "small soft" }, t("nameHint")), save, h("button", { class: "second", style: "width:100%", onclick: () => scorePage(c, g) }, t("back")));
+  sheet(h("h1", {}, t("saveAsk")), h("p", { style: "font-size:64px;font-weight:800;margin:10px 0;text-align:center;font-variant-numeric:tabular-nums" }, `${g.sa} : ${g.sb}`), (g.bestOf || g.per) && h("p", { class: "soft", style: "text-align:center;font-size:19px" }, setsText((g.per ? periodSummary(playPeriods(g)) : summary(replay(g))).sets)), h("label", { for: "na" }, t("sideA")), a, h("label", { for: "nb" }, t("sideB")), b, !g.cup && h("p", { class: "small soft" }, t("nameHint")), save, h("button", { class: "second", style: "width:100%", onclick: () => scorePage(c, g) }, t("back")));
+}
+
+// ---------- tournaments: skoor.ee/t/<ref>. The links for the organiser and the scorers carry a key after #, which never reaches the server's logs.
+const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Tallinn" }).format(Date.now());
+const showDay = (d) => d.split("-").map(Number).reverse().join(".");
+const cupKey = (ref) => mem.get(`cup:${ref}`);
+const cupLink = (ref, key) => `${location.origin}/t/${ref}${key ? `#${key}` : ""}`;
+const cupSays = (e) => toast(t("cupSays")[e.code] ?? t(["slow_down", "busy"].includes(e.code) ? "slow" : "sendFail"));
+async function getCup(ref, key) {
+  const r = await fetch(`/api/cup/${ref}`, { cache: "no-store", headers: key ? { "x-key": key } : {} });
+  if (!r.ok) throw Object.assign(new Error("cup"), { status: r.status });
+  return r.json();
+}
+// A new one, or `old`: the same form, for what may still be changed.
+function cupForm(c, old = null) {
+  const id = uuid(), back = () => (old ? cupPage(old.ref) : go(`/v/${c[0]}`)), field = (label, e, ...more) => [h("label", { for: e.id }, label), e, ...more];
+  const sport = h("select", { id: "sp" }, [...new Set([...c[3], ...SPORTS.keys()])].map((i) => h("option", { value: SPORTS[i][0] }, sportName(i)))), rules = old ? null : formatFields(sport);
+  const name = h("input", { id: "cn", maxlength: 40, required: true, autocomplete: "off", value: old?.name ?? "" }), teams = h("textarea", { id: "tm", rows: 8, required: true });
+  const day = h("input", { id: "dy", type: "date", required: true, value: old?.day ?? today() }), start = h("input", { id: "st", type: "time", required: true, value: old ? clockTime(old.start) : "10:00" });
+  const minutes = h("input", { id: "mi", type: "number", inputmode: "numeric", min: MINUTES[0], max: MINUTES[1], required: true, value: old?.minutes ?? 30 }), fields = h("select", { id: "fi" }, Array.from({ length: FIELDS[1] }, (_, i) => h("option", { value: i + 1 }, i + 1)));
+  const sum = h("p", { class: "note", role: "status" }), make = h("button", { class: "main" }, t(old ? "cupSave" : "cupGo"));
+  teams.value = old?.teams.join("\n") ?? "";
+  const names = () => teams.value.split("\n").map((x) => x.trim()).filter(Boolean), at = () => { const [x, y] = start.value.split(":").map(Number); return x * 60 + y; };
+  const draw = () => {
+    const n = names().length, fits = old ? n === old.teams.length : n >= TEAMS[0] && n <= TEAMS[1], games = fits && (old?.games ?? schedule(n, +fields.value)), ready = fits && start.value && +minutes.value;
+    sum.textContent = !fits ? (old ? t("cupSays").teams_same(old.teams.length) : t("cupSays").teams) : ready ? t("cupSum")(n, games.length, clockTime(endOf(games, at(), +minutes.value))) : "";
+    sum.hidden = !sum.textContent;
+  };
+  const form = h("form", { oninput: draw, onsubmit: async (e) => {
+    e.preventDefault(); make.disabled = true;
+    const body = { name: name.value, teams: names(), day: day.value, start: at(), minutes: +minutes.value };
+    try {
+      if (old) await postTo(`cup/${old.ref}/edit`, { ...body, key: cupKey(old.ref) });
+      else { const { ref } = await post(c[0], "cup", { id, ...body, sport: sport.value, fields: +fields.value, format: rules.value() }); mem.set(`cup:${ref}`, id); return go(`/t/${ref}`); }
+      back();
+    } catch (x) { make.disabled = false; cupSays(x); }
+  } }, ...field(t("cupName"), name), ...(old ? [] : [...field(t("sport"), sport), ...rules.fields]), ...field(t("cupTeams"), teams, h("p", { class: "small soft" }, t("cupTeamsHint"))),
+    h("div", { class: "two" }, h("div", {}, field(t("cupDay"), day)), h("div", {}, field(t("cupStart"), start))), h("div", { class: "two" }, h("div", {}, field(t("cupMinutes"), minutes)), !old && h("div", {}, field(t("cupFields"), fields))),
+    sum, h("p", { class: "small soft" }, t("cupPublic")), make);
+  sheet(head(t(old ? "cupEdit" : "cupMake"), title(c), back), form);
+  draw();
+}
+async function cupPage(ref) {
+  const mine = ++seq, box = h("div", {}, h("p", { class: "soft" }, "…")), sent = location.hash.slice(1);
+  sheet(box);
+  let cup, seen;
+  const load = async () => {
+    seen = playedSeen;
+    const kept = cupKey(ref);
+    let x = await getCup(ref, kept || sent);
+    // A link for a scorer, opened on the organiser's phone, must not take the organiser's key away.
+    if (sent && sent !== kept) { const y = kept && x.role === "organiser" ? null : await getCup(ref, sent); if (y?.role) { mem.set(`cup:${ref}`, sent); x = y; } }
+    if (mine !== seq) return;
+    if (sent && location.hash) history.replaceState(null, "", `/t/${ref}`); // so that the address, when copied, does not give the key away
+    cup = x; draw();
+  };
+  const again = () => load().catch(() => {});
+  const onLive = () => { if (mine !== seq) return removeEventListener("live", onLive); if (cup && playedSeen !== seen) again(); else if (cup) draw(); };
+  const draw = () => {
+    const c = byCode.get(aliases[cup.court] ?? cup.court), back = () => go(c ? `/v/${c[0]}` : "/"), key = cupKey(ref), many = Math.max(...cup.games.map((g) => g[3])) > 0;
+    const team = (i) => cup.teams[i] ?? t("cupTeam")(i + 1), over = new Map(cup.results.map((r) => [r.n, r])), live = new Map(liveGames.filter((g) => g.cup?.startsWith(`${ref}/`)).map((g) => [+g.cup.split("/")[1], g]));
+    for (const n of over.keys()) live.delete(n);
+    const scores = { ...Object.fromEntries([...over].map(([n, r]) => [n, r.score])), ...Object.fromEntries([...live].map(([n, g]) => [n, cupScore(cup.format, g, false)])) }, playing = new Set([...live.keys()].flatMap((n) => cup.games[n].slice(0, 2)));
+    const begin = (n) => {
+      const [a, b, , f] = cup.games[n], g = { id: uuid(), sport: cup.sport, a: team(a), b: team(b), sa: 0, sb: 0, t: Date.now(), live: true, label: many ? t("courtNo")(f + 1) : "", ...begun(cup.format), cup: { ref, n, key } };
+      mem.set(gameKey(c[0], g), JSON.stringify(g)); go(gamePath(c[0], g));
+    };
+    const unfinished = cup.role && c ? loadGames(c[0]).filter((g) => g.cup?.ref === ref) : [];
+    const row = ([a, b, turn, f], n) => {
+      const r = over.get(n), g = live.get(n), s = scores[n], here = unfinished.find((x) => x.cup.n === n);
+      return h("li", { class: g ? "on" : "" }, h("div", { class: "meta" }, h("span", {}, g && h("span", { class: "dot" }), ` ${startOf(cup, turn)}${many ? ` · ${t("courtNo")(f + 1)}` : ""}${r?.sets ? ` · ${setsText(r.sets)}` : ""}`),
+        cup.role && c && h("span", {}, !r && h("button", { onclick: () => (here ? go(gamePath(c[0], here)) : (!g || confirm(t("cupTaken"))) && begin(n)) }, t(here ? "cupGoOn" : "cupKeep")), " ", h("button", { onclick: () => scoreForm(n) }, t(r ? "cupFix" : "cupType")))),
+        h("div", { class: "line" }, h("span", { class: r && s[0] > s[1] ? "win" : "" }, team(a)), h("b", {}, s ? s.join(" : ") : "–"), h("span", { class: r && s[1] > s[0] ? "win" : "" }, team(b))));
+    };
+    const scoreForm = (n) => {
+      const [a, b] = cup.games[n], r = over.get(n), num = (i) => h("input", { id: `s${i}`, type: "number", inputmode: "numeric", min: 0, max: 300, required: true, value: r ? r.score[i] : "" }), x = num(0), y = num(1);
+      const send = async (sa, sb) => { try { await postTo(`cup/${ref}/score`, { key, n, sa, sb }); cupPage(ref); } catch (e) { cupSays(e); } };
+      seq += 1; // the page under it stands still meanwhile
+      sheet(head(t("cupType"), `${team(a)} – ${team(b)}`, () => cupPage(ref)), h("form", { onsubmit: (e) => { e.preventDefault(); send(+x.value, +y.value); } }, h("div", { class: "two" }, h("div", {}, h("label", { for: "s0" }, team(a)), x), h("div", {}, h("label", { for: "s1" }, team(b)), y)),
+        cup.format.bestOf > 1 && h("p", { class: "small soft" }, t("cupSets")), h("button", { class: "main" }, t("save"))), r && h("button", { class: "second wide", onclick: () => confirm(t("cupClearAsk")) && send(null, null) }, t("cupClear")));
+    };
+    const rows = table(cup.teams.length, cup.games, scores, cup.sport), name = cup.name ?? t("anon");
+    document.title = `${name} · ${SITE.name}`;
+    box.replaceChildren(...[
+      head(name, [c && title(c), sportName(sportIdx(cup.sport)), showDay(cup.day)].filter(Boolean).join(" · "), back),
+      cup.hidden && h("p", { class: "note" }, t("cupHidden")),
+      h("div", { class: "row", style: "margin-top:12px" }, h("button", { class: "second", onclick: () => shareVideo(cupLink(ref), name) }, t("share")), c && h("button", { class: "second", onclick: back }, t("cupCourt"))),
+      cup.role === "organiser" && organiser(c),
+      cup.role === "scorer" && h("p", { class: "note" }, t("cupScorer")),
+      h("div", { "aria-live": "polite" }, [...live.values()].map((g) => c && liveBox(c, g))),
+      h("h2", {}, t("cupTable")),
+      h("table", { class: "cup" }, h("thead", {}, h("tr", {}, h("th", {}, ""), h("th", {}, t("cupTeamHead")), ...t("cupHeads").map(([short, long]) => h("th", {}, h("abbr", { title: long }, short))))),
+        h("tbody", {}, rows.map((r) => h("tr", {}, h("td", {}, String(r.place)), h("td", {}, team(r.team), playing.has(r.team) && [" ", h("span", { class: "dot", role: "img", "aria-label": t("liveNow") })]), ...[r.played, `${r.won}-${r.drawn}-${r.lost}`, `${r.plus}:${r.minus}`, r.points].map((x) => h("td", {}, String(x))))))),
+      h("p", { class: "small soft" }, t("cupOrder")(winPoints(cup.sport), !hasRules(cup.sport)), live.size > 0 && ` ${t("cupLive")}`),
+      h("h2", {}, t("cupGames")), h("ul", { class: "res" }, cup.games.map(row)),
+      cup.name !== null && !cup.role && c && h("button", { class: "link", onclick: async () => { if (!confirm(t("cupReportAsk"))) return; try { await post(c[0], "report", { ref }); toast(t("reported")); } catch { toast(t("slow")); } } }, t("report")),
+    ].filter(Boolean));
+  };
+  // Only on the organiser's phone: the two links, changing and deleting.
+  const organiser = (c) => {
+    const scorers = cupLink(ref, cup.scorer), qr = h("div", { class: "filmqr" }), q = qrcode(0, "M"); q.addData(scorers); q.make(); qr.innerHTML = q.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
+    return h("details", { class: "organiser", open: opened, ontoggle: (e) => { opened = e.currentTarget.open; } }, h("summary", {}, t("cupOrganiser")),
+      h("p", {}, t("cupScorers")), qr, h("button", { class: "second wide", onclick: () => shareVideo(scorers, t("cupScorersLink")) }, t("cupScorersLink")),
+      h("p", {}, t("cupMine")), h("button", { class: "second wide", onclick: () => shareVideo(cupLink(ref, cupKey(ref)), t("cupMineLink")) }, t("cupMineLink")),
+      h("div", { class: "row", style: "margin-top:12px" }, c && h("button", { class: "second", onclick: () => { seq += 1; cupForm(c, cup); } }, t("cupEdit")),
+        h("button", { class: "second", onclick: async () => { if (!confirm(t("cupRemoveAsk"))) return; try { await postTo(`cup/${ref}/remove`, { key: cupKey(ref) }); mem.set(`cup:${ref}`, null); toast(t("cupRemoved")); go(c ? `/v/${c[0]}` : "/"); } catch (e) { cupSays(e); } } }, t("cupRemove"))));
+  };
+  let opened = false;
+  addEventListener("live", onLive);
+  try { await load(); } catch (e) { if (mine === seq) box.replaceChildren(head(t(e.status === 404 ? "cupNone" : "loadFail"), null, () => go("/")), h("button", { class: "main", onclick: () => route() }, t("cupAgain"))); }
 }
 
 function infoPage() {

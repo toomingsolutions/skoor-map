@@ -11,6 +11,7 @@ import { allCourts, distinctNames, faults, mergeDoubles } from "../src/courts.mj
 import { board, canFilm } from "../src/film.mjs";
 import { HALL, SCHOOL, flagsOf, withRegister } from "../src/flags.mjs";
 import { plainNames } from "../src/names.mjs";
+import { FIELDS, TEAMS, checkCup, cupScore, schedule, table } from "../src/cup.mjs";
 import { checkClock, clockNow, face, newClock, played, startStop } from "../src/clock.mjs";
 import { addMark, addRally, checkPeriods, checkState, periodSummary, playPeriods, replay, setPoints, summary, tapValues } from "../src/rules.mjs";
 import { retryAfter, wantsLive } from "../src/pace.mjs";
@@ -206,4 +207,33 @@ test("where am I: the nearest court within reach, and a phone unsure of itself l
   assert.ok(Math.abs(metres([59.3, 24.7], all[1]) - 111) < 2); assert.ok(Math.abs(metres([59.3, 24.7], ["", 59.3, 24.71]) - 568) < 5, "a degree of longitude is shorter here");
   assert.equal(here(all, [59.30005, 24.7]).map((x) => x[0]).join(), "AAAA,BBBB"); assert.equal(here(all, [59.30005, 24.7], 300).map((x) => x[0]).join(), "AAAA,BBBB,CCCC");
   assert.equal(here(all, [58, 24]).length, 0); assert.equal(here(all, [59.3, 24.7], 1e9).length, 3, "never the whole country");
+});
+test("a schedule: everybody meets once, nobody plays twice at once, no turn is wasted", () => {
+  for (let n = TEAMS[0]; n <= TEAMS[1]; n += 1) for (let f = 1; f <= FIELDS[1]; f += 1) {
+    const games = schedule(n, f), all = (n * (n - 1)) / 2, at = Math.min(f, Math.floor(n / 2)), turns = games.at(-1)[2] + 1;
+    assert.equal(new Set(games.map(([a, b]) => `${Math.min(a, b)}-${Math.max(a, b)}`)).size, all); assert.equal(games.length, all);
+    for (let i = 0; i < turns; i += 1) { const now = games.filter((g) => g[2] === i), busy = now.flatMap((g) => g.slice(0, 2)); assert.equal(new Set(busy).size, busy.length); assert.equal(new Set(now.map((g) => g[3])).size, now.length); assert.ok(now.length <= f); }
+    assert.equal(turns, Math.max(Math.ceil(all / at), n % 2 ? n : n - 1));
+  }
+});
+test("a table: points, difference, scored; equals share a place", () => {
+  const games = [[0, 1], [2, 0], [1, 2]], row = (r) => [r.place, r.team, r.points, r.plus - r.minus];
+  assert.deepEqual(table(3, games, { 0: [2, 0], 1: [1, 1] }, "soccer").map(row), [[1, 0, 4, 2], [2, 2, 1, 0], [3, 1, 0, -2]]);
+  assert.deepEqual(table(3, games, { 0: [2, 0], 1: [2, 0], 2: [2, 0] }, "basketball").map(row), [[1, 0, 2, 0], [1, 1, 2, 0], [1, 2, 2, 0]]);
+  assert.deepEqual(table(3, games, { 0: [0, 0] }, "tennis").map(row), [[1, 0, 0, 0], [1, 1, 0, 0], [1, 2, 0, 0]]);
+});
+test("in sets: the first set is not counted as sets, and one stopped goes to its leader", () => {
+  assert.deepEqual(cupScore({ bestOf: 3 }, { sa: 15, sb: 10, sets: null }, false), [0, 0]);
+  assert.deepEqual(cupScore({ bestOf: 3 }, { sa: 15, sb: 10, sets: null }, true), [1, 0]);
+  assert.deepEqual(cupScore({ bestOf: 3 }, { sa: 1, sb: 1, sets: [[25, 1], [1, 25]] }, false), [1, 1]);
+  assert.deepEqual(cupScore({ bestOf: 1 }, { sa: 15, sb: 10, sets: null }, false), [15, 10]);
+});
+test("a tournament: only what can be played is taken", () => {
+  const b = { name: "Suvekarikas", sport: "volleyball", teams: ["Karud", "Hundid", "Rebased"], day: "2027-06-05", start: 600, minutes: 30, fields: 1, format: { bestOf: 3, to: 15 } }, err = (x, old) => checkCup({ ...b, ...x }, "2027-01-02", old).error;
+  const { value } = checkCup(b, "2027-01-02"); assert.equal(value.games.length, 3); assert.deepEqual(value.format, { bestOf: 3, to: 15 });
+  assert.deepEqual([err({ name: "www.x.ee" }), err({ teams: ["A", "B"] }), err({ teams: ["A", "a", "B"] }), err({ day: "2027-01-01" }), err({ day: "2027-02-30" }), err({ day: "2029-01-01" }), err({ start: 1400 }), err({ minutes: 1 }), err({ format: { bestOf: 2 } }), err({ format: { per: { periods: 2, minutes: 10 } } }), err({ sport: "x" }), err({ fields: 9 })],
+    ["name", "teams", "twice", "day", "day", "day", "late", "time", "format", "format", "sport", "sport"]);
+  // Afterwards: names and times, never the number of teams; its own day stays allowed once it has passed.
+  assert.equal(err({ teams: ["A", "B", "C", "D"] }, value), "teams"); assert.equal(checkCup(b, "2027-06-06", value).error, undefined);
+  assert.deepEqual(checkCup({ ...b, teams: ["A", "B", "C"], sport: "chess" }, "2027-01-02", value).value.sport, "volleyball");
 });
