@@ -26,6 +26,9 @@ The same daily issue counts these. Two reports from different addresses hide a g
     D1 "UPDATE results SET masked = 2 WHERE ref = '...'"     # a prank: show them, and reports no longer hide them
     D1 "DELETE FROM reports WHERE ref = '...'"               # handled
 
+Reports with `who = 'check'` come from an automatic check of new names, run once a day by the maintainer. It only puts a game on this list: it never hides one, and a
+stranger's single report next to it does not either. Decide those the same way as any other.
+
 ## The sports register
 
 `node scripts/register.mjs` downloads the register's open data and makes `public/register.json`: halls, missing outdoor courts and names.

@@ -126,7 +126,8 @@ async function save(env, ctx, request, code, body) {
   return json({ ok: true, ref: await env.DB.prepare("SELECT ref FROM results WHERE id = ?").bind(v.id).first("ref") }, 201);
 }
 
-// Two different people are enough to hide a game's names; one leaves it for us to look at.
+// Two different people are enough to hide a game's names; one leaves it for us to look at. Rows with who = 'check' come from the automatic name check
+// (docs/operating.md): they put a game on the list, never hide it.
 const REPORTS_TO_HIDE = 2;
 async function report(env, code, ref, address) {
   if (typeof ref !== "string") return json({ error: "ref" }, 400);
@@ -139,7 +140,7 @@ async function report(env, code, ref, address) {
   const key = await crypto.subtle.importKey("raw", bytes(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const who = [...new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes(`${ref} ${address}`)))].slice(0, 12).map((x) => x.toString(16).padStart(2, "0")).join("");
   await env.DB.prepare("INSERT INTO reports (ref, who, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").bind(ref, who, Date.now()).run();
-  const n = await env.DB.prepare("SELECT count(*) AS n FROM reports WHERE ref = ?").bind(ref).first("n");
+  const n = await env.DB.prepare("SELECT count(*) AS n FROM reports WHERE ref = ? AND who != 'check'").bind(ref).first("n");
   if (n >= REPORTS_TO_HIDE) {
     await env.DB.batch([
       env.DB.prepare("UPDATE results SET masked = 1 WHERE ref = ? AND masked = 0").bind(ref),
