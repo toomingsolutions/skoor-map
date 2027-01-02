@@ -11,7 +11,7 @@
 ## With code
 
 1. For anything bigger than a small fix, open an issue first, so that nobody builds something that will not be merged.
-2. `npm ci && npm run dev`, change, `npm test`.
+2. `npm ci && npm run dev`, change, `npm test`. The [browser tests](tests/browser/README.md) run by themselves on the pull request.
 3. Open a pull request saying what changes for the person using the page.
 
 Please keep the rules in the [README](README.md#rules-the-code-keeps), and keep it small: no framework, no accounts, no tracking.
