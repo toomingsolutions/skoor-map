@@ -1,12 +1,15 @@
-const { chromium, devices } = require('playwright-core');const U='http://localhost:8840';
-const post=(a,b,ip)=>fetch(U+'/api/court/5YTG/'+a,{method:'POST',headers:{'content-type':'application/json',origin:U,...(ip?{'cf-connecting-ip':ip}:{})},body:JSON.stringify(b)}).then(async r=>r.status+' '+await r.text());
-const game=async()=>(await (await fetch(U+'/api/court/5YTG')).json()).results[0];
-(async()=>{const b=await chromium.launch({executablePath:process.env.CHROME,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const e=[];
-const mk=async()=>{const x=await b.newContext({...devices['iPhone 13']});const p=await x.newPage();p.on('pageerror',z=>e.push(String(z)));p.on('dialog',d=>d.accept());return p};const A=await mk(),V=await mk();
-const play=async(a,c)=>{await A.goto(U+'/v/5YTG/m');await A.fill('#na',a);await A.fill('#nb',c);await A.click('.main:visible');await A.click('.side.home .tap');await A.click('.done');await A.click('.main:visible');await A.waitForSelector('.res')};const btn=async p=>{await p.goto(U+'/v/5YTG');await p.waitForSelector('.res');return (await p.locator('.res li').first().locator('.meta button').allInnerTexts()).join(', ')||'(none)'};
-await play('Karud','Hundid');console.log('player sees:',await btn(A));console.log('stranger sees:',await btn(V));
-const g=await game();console.log('id leaked:', 'id' in g);console.log('stranger tries to delete:',await post('remove',{id:g.ref}),'| hide:',await post('hide',{id:g.ref}));
-await V.locator('.res .meta button').first().click();await V.waitForTimeout(700);console.log('after 1 report:',(await game()).a);await V.locator('.res .meta button').first().click();await V.waitForTimeout(700);console.log('same person twice:',(await game()).a);console.log('waiting:',await (await fetch(U+'/api/waiting')).text());
-console.log('second person:',await post('report',{ref:g.ref},'203.0.113.7'));console.log('after 2 people:',(await game()).a);
-await play('','');console.log('plain names, stranger:',await btn(V),'| player:',await btn(A));
-await A.locator('.res .meta button').first().click();await A.waitForTimeout(1200);const left=(await (await fetch(U+'/api/court/5YTG')).json()).results.length;console.log('player deleted own, games left:',left,'| count on page:',await A.innerText('.level .small'));console.log('errors',e);await b.close()})().catch(e=>{console.error(e);process.exit(1)});
+// Who may hide or delete a game: two different people hide its names, and only the phone that saved it may do more.
+const { SITE, run } = require('./kit.cjs'); const C = `${SITE}/v/5YTG`, API = `${SITE}/api/court/5YTG`;
+const post = (action, body, ip) => fetch(`${API}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: SITE, ...(ip ? { 'cf-connecting-ip': ip } : {}) }, body: JSON.stringify(body) }).then((r) => r.status);
+const games = async () => (await (await fetch(API)).json()).results;
+run(async ({ open, ok, same }) => {
+  const A = await open(), V = await open(), first = async () => (await games())[0].a;
+  const play = async (a, c) => { await A.goto(`${C}/m`); await A.fill('#na', a); await A.fill('#nb', c); await A.click('.main:visible'); await A.click('.side.home .tap'); await A.click('.done'); await A.click('.main:visible'); await A.waitForSelector('.res'); };
+  const buttons = async (p) => { await p.goto(C); await p.waitForSelector('.res'); return p.locator('.res li').first().locator('.meta button').allInnerTexts(); };
+  await play('Karud', 'Hundid'); same('the player may hide and delete', await buttons(A), ['Peida nimed', 'Kustuta mäng']); same('a stranger may report', await buttons(V), ['Teata']);
+  const [g] = await games(); ok('the secret is not told', !('id' in g)); same('a stranger can neither delete nor hide', [await post('remove', { id: g.ref }), await post('hide', { id: g.ref })], [404, 404]);
+  const report = async () => { await V.locator('.res .meta button').first().click(); await V.waitForTimeout(700); }; await report(); same('one report hides nothing', await first(), 'Karud'); await report(); same('nor does the same person twice', await first(), 'Karud');
+  same('but it waits for us', await (await fetch(`${SITE}/api/waiting`)).json(), { waiting: 1 }); same('a second person reports', await post('report', { ref: g.ref }, '203.0.113.7'), 200); same('and the names are gone', await first(), null);
+  await play('', ''); same('nothing to report without names', await buttons(V), []); same('the player may still delete', await buttons(A), ['Kustuta mäng']);
+  await A.locator('.res .meta button').first().click(); await A.waitForTimeout(1200); same('deleted', (await games()).length, 1); ok('and counted off', /^1 mäng /.test(await A.innerText('.level .small')), await A.innerText('.level .small'));
+});
