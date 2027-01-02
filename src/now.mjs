@@ -6,7 +6,7 @@ export const LIVE_FOR = 5 * 60_000; // a game not heard from this long is over o
 export async function nowBody(env) {
   const now = Date.now();
   const [{ results }, played] = await env.DB.batch([
-    env.DB.prepare("SELECT court, ref, sport, a, b, sa, sb, sets, pts, clock, label, at, masked, filmed FROM live WHERE at > ? ORDER BY at DESC LIMIT 200").bind(now - LIVE_FOR),
+    env.DB.prepare("SELECT court, ref, sport, a, b, sa, sb, sets, pts, clock, label, at, masked, filmed, cup FROM live WHERE at > ? ORDER BY at DESC LIMIT 200").bind(now - LIVE_FOR),
     env.DB.prepare("SELECT n FROM counters WHERE name = 'played'"),
   ]);
   const live = results.map(({ masked, filmed, sets, pts, clock, at, ...g }) => ({

@@ -23,6 +23,7 @@ You can also [host your own copy](docs/self-hosting.md), for your town or countr
 | `src/worker.mjs` | The API, a Cloudflare Worker with a D1 (SQLite) database |
 | `src/hub.mjs` | Live scores: one Durable Object that tells everybody who watches |
 | `src/rules.mjs` | Scoring by the sport's own rules, from [sport-scoring](https://github.com/toomingsolutions/sport-scoring) |
+| `src/cup.mjs` | Tournaments: the schedule and the table |
 | `src/i18n/` | Every text, one file per language |
 | `src/site.mjs` | Name, address, contact and area of the site |
 | `public/courts.json`, `data/` | The courts, their permanent codes, and accepted corrections |
@@ -35,6 +36,7 @@ You can also [host your own copy](docs/self-hosting.md), for your town or countr
   stops if anything is left.
 - **Little is stored:** the court, sport, score, time and the names people typed. Others see only the date; results are deleted after 90 days.
 - **A game is live only if its players switch it on,** game by game, off by default: a live game shows where people, perhaps children, are right now.
+  A tournament is public from the start, its games too, and the form says so. At schools there are neither.
 - **No title for a winner:** courts are shared by several sports and split into smaller ones. The court gets a level instead.
 - **Nothing a visitor suggests reaches the map unread.**
 

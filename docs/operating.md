@@ -29,6 +29,11 @@ The same daily issue counts these. Two reports from different addresses hide a g
 Reports with `who = 'check'` come from an automatic check of new names, run once a day by the maintainer. It only puts a game on this list: it never hides one, and a
 stranger's single report next to it does not either. Decide those the same way as any other.
 
+A tournament is reported and hidden the same way, under the last part of its address (`skoor.ee/t/<ref>`); hidden, it is no longer on the court's page:
+
+    D1 "SELECT c.ref, c.court, c.name, c.teams, c.masked, count(*) AS reports FROM reports p JOIN cups c ON c.ref = p.ref GROUP BY c.ref"
+    D1 "UPDATE cups SET masked = 1 WHERE ref = '...'"        # or 2: checked by us, reports no longer hide it
+
 ## The sports register
 
 `node scripts/register.mjs` downloads the register's open data and makes `public/register.json`: halls, missing outdoor courts and names.
